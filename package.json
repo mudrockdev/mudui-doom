@@ -1,0 +1,32 @@
+{
+  "name": "mudui-doom",
+  "version": "0.0.0",
+  "type": "module",
+  "bin": {
+    "mudui-doom": "dist/mudui-doom.js"
+  },
+  "files": [
+    "dist/mudui-doom.js"
+  ],
+  "engines": {
+    "bun": ">=1.4.5"
+  },
+  "scripts": {
+    "dev": "bun --watch src/main.ts",
+    "start": "bun src/main.ts",
+    "test": "bun test",
+    "format": "bun fmt --write .",
+    "build": "mudui build",
+    "build:linux": "mudui build linux",
+    "build:windows": "mudui build windows",
+    "build:darwin": "mudui build darwin",
+    "build:npm": "mudui build npm",
+    "build:aot": "mudui build --aot --bun canary",
+    "prepublishOnly": "bun run test && bun run build:npm"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "mudui": "^0.5.0",
+    "svelte": "^5.60.0"
+  }
+}
