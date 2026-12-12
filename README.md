@@ -47,13 +47,15 @@ Other terminals report only presses. There a key counts as held for a moment aft
 
 M opens the options, which pause the game:
 
-- Picture: the game loop or diff patching (see below); three.js or the plain bitmap renderer; GPU or CPU; FSR 3, FSR 1, bilinear or no upscaling; render at Doom's size, half the window or the full window; FSR sharpening; frame generation; the status line.
+- Picture: the game loop or diff patching (see below); three.js or the plain bitmap renderer; GPU or CPU; FSR 3, FSR 1, bilinear or no upscaling; render at Doom's size, half the window or the full window; FSR sharpening; frame generation; the status line; the tray icon.
 - Keys: always run; real key releases; and, without them, how long a key counts as held.
 - Sound: sound effects on or off, and which audio player plays them. The volume is in Doom's own menu.
 
 ![The options menu, open over the game](images/in_settings.png)
 
 The game loop sends every one of Doom's pictures to the terminal through a graphics protocol. Diff patching instead draws the picture in text cells with half-block characters, like the rest of the screen. Only the cells that changed are written, and a picture that didn't change at all is skipped. It is coarser, but sends much less when little moves, which helps over SSH or in slow terminals.
+
+The tray icon option shows the game in the system tray as well, shrunk to a 64×64 icon. Keys still go to the terminal, so you can play while watching the tray. A click on the icon pauses the game, and its menu can pause or quit. Linux needs a desktop with a StatusNotifierItem tray (KDE Plasma, COSMIC, XFCE, Cinnamon and most others; GNOME needs the AppIndicator extension). Over SSH there is no tray.
 
 The status line shows how fast Doom draws, and how many frames a second and how many bytes really reach the terminal.
 
@@ -64,6 +66,7 @@ The options are saved, and these command line options override them:
 - `--no-status` hides the status line (frame rates, where the picture is drawn, and the WAD).
 - `--always-run` runs without holding Shift.
 - `--no-sound` turns the sound effects off.
+- `--tray` shows the game in the system tray icon too.
 
 Saves and Doom's settings are kept in `~/.local/share/mudui-doom/` (or `$XDG_DATA_HOME/mudui-doom/`), with saves apart for each IWAD.
 

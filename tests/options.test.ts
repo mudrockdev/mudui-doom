@@ -11,6 +11,7 @@ test("keeps valid saved options and drops the rest", () => {
     firstHold: -4,
     gpu: "yes",
     sound: false,
+    tray: "please",
   });
   expect(options.frames).toBe("diff");
   expect(cleanOptions({ frames: "sometimes" }).frames).toBe("loop");
@@ -20,4 +21,6 @@ test("keeps valid saved options and drops the rest", () => {
   expect(options.firstHold).toBe(defaultOptions.firstHold);
   expect(options.gpu).toBe(true);
   expect(options.sound).toBe(false);
+  expect(options.tray).toBe(false);
+  expect(cleanOptions({ tray: true }).tray).toBe(true);
 });

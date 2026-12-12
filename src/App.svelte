@@ -2,11 +2,13 @@
   @component
   The app: the WAD picker, or the game. When Doom stops with an error, it
   goes back to the picker and shows why. When the player quits Doom, the
-  app closes. M opens the options menu during the game.
+  app closes. M opens the options menu during the game. With the tray
+  option, the game is shown in the system tray icon too.
 -->
 <script lang="ts">
   import { useApp, useInput } from "mudui";
   import type { ThreeViewStats } from "mudui/three";
+  import { Tray } from "mudui/tray";
   import { onDestroy, untrack } from "svelte";
   import DoomView from "./doom/DoomView.svelte";
   import { DoomGame } from "./doom/game.svelte.ts";
@@ -26,7 +28,7 @@
     type Options,
   } from "./doom/options.svelte.ts";
   import { loadSettings, saveSettings } from "./doom/paths.ts";
-  import type { Renderer } from "./doom/picture.ts";
+  import { trayPicture, type Renderer } from "./doom/picture.ts";
   import OptionsMenu from "./OptionsMenu.svelte";
   import WadPicker from "./WadPicker.svelte";
 
@@ -41,6 +43,7 @@
     showStatus,
     alwaysRun,
     sound,
+    tray,
     wadFolders,
     manualClock = false,
     ongame,
@@ -58,6 +61,7 @@
     showStatus?: boolean;
     alwaysRun?: boolean;
     sound?: boolean;
+    tray?: boolean;
     /** Where the picker looks for WADs (default: the usual folders) */
     wadFolders?: string[];
     /** For tests: Doom's time only moves when the test says so */
@@ -77,6 +81,7 @@
     if (showStatus !== undefined) initial.showStatus = showStatus;
     if (alwaysRun !== undefined) initial.alwaysRun = alwaysRun;
     if (sound !== undefined) initial.sound = sound;
+    if (tray !== undefined) initial.tray = tray;
     return createOptions(initial);
   });
 
@@ -101,6 +106,25 @@
 
   /** Tests run without sound, so they never start an audio player */
   const soundOn = $derived(options.sound && !manualClock);
+
+  /** Tests never put an icon on the desktop they run on */
+  const trayOn = $derived(options.tray && !manualClock);
+  /** Why the tray icon can't be shown, such as over SSH */
+  let trayProblem = $state("");
+  // Turning the tray off and on again tries again
+  $effect(() => {
+    if (!trayOn) trayProblem = "";
+  });
+  const trayIcon = $derived(
+    trayOn && game?.picture ? trayPicture(game.picture) : null,
+  );
+
+  /** A left click on the tray icon pauses the game, or carries on */
+  function toggleTrayPause() {
+    if (!game || menuOpen) return;
+    game.releaseKeys();
+    game.paused = !game.paused;
+  }
 
   function play(choice: LaunchChoice) {
     problem = null;
@@ -287,7 +311,28 @@
       learnedRepeatHold={game.learnedRepeatHold}
       soundStatus={game.soundStatus}
       {keyReleasesAvailable}
+      {trayProblem}
       onclose={closeMenu}
+    />
+  {/if}
+  {#if trayIcon && game}
+    <Tray
+      icon={trayIcon}
+      title="mudui-doom"
+      tooltip={`Doom: ${wadName}${game.paused ? " (paused)" : ""}`}
+      onclick={toggleTrayPause}
+      menu={[
+        {
+          label: "Paused",
+          checked: game.paused,
+          disabled: menuOpen,
+          onclick: toggleTrayPause,
+        },
+        { separator: true },
+        { label: "Quit", onclick: () => app.exit() },
+      ]}
+      onerror={(error) =>
+        (trayProblem = `The tray icon can't be shown: ${error.message}`)}
     />
   {/if}
 {:else}

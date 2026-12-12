@@ -50,6 +50,8 @@ export interface Options {
   learnRepeat: boolean;
   /** Play the sound effects */
   sound: boolean;
+  /** Show Doom's picture in the system tray too */
+  tray: boolean;
 }
 
 export const defaultOptions: Options = {
@@ -64,6 +66,7 @@ export const defaultOptions: Options = {
   alwaysRun: false,
   keyReleases: true,
   sound: true,
+  tray: false,
   ...defaultKeyTiming,
 };
 
@@ -100,6 +103,7 @@ export function cleanOptions(saved: unknown): Options {
   pick("repeatHold", between(20, 500));
   pick("learnRepeat", boolean);
   pick("sound", boolean);
+  pick("tray", boolean);
   return options;
 }
 

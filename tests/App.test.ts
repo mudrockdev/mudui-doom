@@ -260,3 +260,25 @@ test.skipIf(!testWad)(
     expect(game()!.onlyChanges).toBe(true);
   },
 );
+
+test.skipIf(!testWad)(
+  "the options menu turns the tray icon on, and tests leave the desktop's tray alone",
+  async () => {
+    // The bitmap renderer in the game loop, so the three.js controls are
+    // turned off and Tab skips them: frames, renderer, status line, tray icon
+    const { t, game } = renderApp({ iwad: testWad, frames: "loop" });
+    game()!.advance(2);
+    t.press("m");
+    expect(t.frame()).toMatch(/Tray icon +●━━ off/);
+    for (let i = 0; i < 3; i++) t.press("Tab");
+    t.press("Space");
+    expect(t.frame()).toMatch(/Tray icon +━━● on/);
+    expect(t.frame()).toContain("shown in the system tray too");
+
+    await Bun.sleep(10);
+    const saved = await Bun.file(
+      join(folder, "data/mudui-doom/settings.json"),
+    ).json();
+    expect(saved.options.tray).toBe(true);
+  },
+);

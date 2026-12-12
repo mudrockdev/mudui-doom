@@ -1,7 +1,7 @@
 <!--
   @component
   The options menu, opened with M during the game: how the picture is drawn
-  and scaled, how keys work, and the sound. Changes apply at once and are saved.
+  and scaled, the tray icon, how keys work, and the sound. Changes apply at once and are saved.
 -->
 <script lang="ts">
   import {
@@ -22,6 +22,7 @@
     learnedRepeatHold = null,
     keyReleasesAvailable = false,
     soundStatus = "",
+    trayProblem = "",
     onclose,
   }: {
     /** The settings, changed in place */
@@ -34,6 +35,8 @@
     keyReleasesAvailable?: boolean;
     /** Which audio player plays the sound, or why none does */
     soundStatus?: string;
+    /** Why the tray icon can't be shown, if it can't */
+    trayProblem?: string;
     onclose: () => void;
   } = $props();
 
@@ -182,8 +185,22 @@
     {/snippet}
     {@render row("Status line", status)}
 
+    {#snippet trayIcon()}
+      <Switch
+        checked={options.tray}
+        onchange={(checked) => (options.tray = checked)}
+      />
+    {/snippet}
+    {@render row("Tray icon", trayIcon)}
+
     {#if pictureNote}
       <txt dim wrap="wrap">{pictureNote}</txt>
+    {/if}
+    {#if options.tray}
+      <txt dim wrap="wrap">
+        {trayProblem ||
+          "The game is shown in the system tray too. Keys still go to the terminal; click the icon to pause."}
+      </txt>
     {/if}
 
     <txt bold color="red" marginTop={1}>Keys</txt>

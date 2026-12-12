@@ -43,6 +43,10 @@ export const cli = command(pkg.name)
   .option("--no-status", "hide the status line under the picture")
   .option("--always-run", "run without holding Shift")
   .option("--no-sound", "turn the sound effects off")
+  .option(
+    "--tray",
+    "show the game in the system tray icon too (keys still go to the terminal)",
+  )
   .addHelpText(
     "after",
     [
@@ -93,6 +97,7 @@ export function parseCommandLine(
     showStatus: options.status === false ? false : undefined,
     alwaysRun: options.alwaysRun ? true : undefined,
     sound: options.sound === false ? false : undefined,
+    tray: options.tray ? true : undefined,
     doomArgs,
   };
 }
