@@ -2,6 +2,8 @@
 
 Play id Software's Doom in the terminal. The engine is the original source (linuxdoom 1.10), compiled when the app starts by Bun's built-in C compiler. The picture is drawn with [three.js](https://threejs.org) through [mudui](https://www.npmjs.com/package/mudui): on the GPU where there is one, and scaled up to the terminal with AMD FSR.
 
+![Doom's first level in the terminal, with the status line underneath](images/in_game.png)
+
 ## What you need
 
 - [Bun](https://bun.sh) 1.4.5 or newer, or a single executable from `bun run build`
@@ -45,12 +47,19 @@ Other terminals report only presses. There a key counts as held for a moment aft
 
 M opens the options, which pause the game:
 
-- Picture: three.js or the plain bitmap renderer; GPU or CPU; FSR 3, FSR 1, bilinear or no upscaling; render at Doom's size, half the window or the full window; FSR sharpening; frame generation; the status line.
+- Picture: the game loop or diff patching (see below); three.js or the plain bitmap renderer; GPU or CPU; FSR 3, FSR 1, bilinear or no upscaling; render at Doom's size, half the window or the full window; FSR sharpening; frame generation; the status line.
 - Keys: always run; real key releases; and, without them, how long a key counts as held.
 - Sound: sound effects on or off, and which audio player plays them. The volume is in Doom's own menu.
 
+![The options menu, open over the game](images/in_settings.png)
+
+The game loop sends every one of Doom's pictures to the terminal through a graphics protocol. Diff patching instead draws the picture in text cells with half-block characters, like the rest of the screen. Only the cells that changed are written, and a picture that didn't change at all is skipped. It is coarser, but sends much less when little moves, which helps over SSH or in slow terminals.
+
+The status line shows how fast Doom draws, and how many frames a second and how many bytes really reach the terminal.
+
 The options are saved, and these command line options override them:
 
+- `--frames diff` draws with diff patching instead of the game loop.
 - `--renderer bitmap` draws with mudui's plain `<bitmap>` instead of three.js, for terminals or machines where three.js is slow.
 - `--no-status` hides the status line (frame rates, where the picture is drawn, and the WAD).
 - `--always-run` runs without holding Shift.
@@ -78,7 +87,8 @@ There is no music yet, and no multiplayer.
 - `src/doom/engine.ts`: writes the sources to a folder named after their hash (`cache/` when running from this repository, `~/.cache/mudui-doom` otherwise), compiles them with `cc()` from `bun:ffi` (TinyCC, a few milliseconds), and wraps the result. Each game compiles a fresh engine, since Doom keeps its state in global variables.
 - `src/doom/game.svelte.ts`: runs the engine on a timer and keeps its picture, status and log for the UI.
 - `engine/i_sound.c` and `src/doom/sound.ts`: the sound effects. Bun has no audio output, so the engine mixes them (44.1 kHz, 16-bit stereo) and the app writes the mix, about 50 ms ahead, through a pipe to the first audio player it finds.
-- `src/doom/DoomView.svelte`: the picture, as a texture on a quad in a three.js scene, rendered at about Doom's size and scaled up with FSR 1.
+- `src/doom/DoomView.svelte`: the picture, as a texture on a quad in a three.js scene, rendered at about Doom's size and scaled up with FSR 1 (FSR 3 is in the options). With diff patching, it is a `<bitmap>` drawn in text cells instead.
+- `src/doom/meter.svelte.ts`: counts the frames and bytes written to the terminal, for the status line.
 
 ## Development
 
