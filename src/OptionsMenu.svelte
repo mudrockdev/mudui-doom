@@ -37,7 +37,8 @@
     onclose: () => void;
   } = $props();
 
-  const three = $derived(options.renderer === "three");
+  const diffPatching = $derived(options.frames === "diff");
+  const three = $derived(!diffPatching && options.renderer === "three");
   const upscales = $derived(
     three && options.upscaler !== "none" && options.renderSize !== "full",
   );
@@ -45,6 +46,8 @@
 
   /** What the picture really goes through, which can differ from what was asked */
   const pictureNote = $derived.by(() => {
+    if (diffPatching)
+      return "Diff patching draws the picture in text cells, like the rest of the screen, and redraws only the cells that change. It is coarser than a graphics protocol, but sends much less when little moves.";
     if (!three)
       return "The bitmap renderer shows Doom's pixels as they are, without three.js.";
     if (!stats) return "";
@@ -74,10 +77,24 @@
 <Modal title="Options" width={78} {onclose}>
   <box gap={0} onkeydown={closeOnM}>
     <txt bold color="red">Picture</txt>
-    {#snippet renderer()}
+    {#snippet frames()}
       <RadioGroup
         direction="row"
         autofocus
+        items={[
+          { label: "game loop", value: "loop" },
+          { label: "diff patching", value: "diff" },
+        ]}
+        value={options.frames}
+        onchange={(value) => (options.frames = value as Options["frames"])}
+      />
+    {/snippet}
+    {@render row("Frames", frames)}
+
+    {#snippet renderer()}
+      <RadioGroup
+        direction="row"
+        disabled={diffPatching}
         items={[
           { label: "three.js", value: "three" },
           { label: "bitmap", value: "bitmap" },

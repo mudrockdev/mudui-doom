@@ -115,7 +115,8 @@ test.skipIf(!testWad)(
     t.press("m");
     expect(t.frame()).toContain("Options");
     expect(game()!.paused).toBe(true);
-    // The first control is the renderer: switch it to three.js and back
+    // The second control is the renderer: switch it to three.js and back
+    t.press("Tab");
     t.press("ArrowLeft");
     expect(t.frame()).toContain("(●) three.js");
     t.press("ArrowRight");
@@ -211,9 +212,51 @@ test.skipIf(!testWad)(
     expect(game()!.sound).toBe(false);
     expect(t.frame()).toMatch(/Sound effects +━━● on/);
     expect(t.frame()).toContain("There is no");
-    // Tab to the last switch, the sound
-    for (let i = 0; i < 11; i++) t.press("Tab");
+    // Back from the first control to the last one, the sound
+    t.press("shift+Tab");
     t.press("Space");
     expect(t.frame()).toMatch(/Sound effects +●━━ off/);
+  },
+);
+
+test.skipIf(!testWad)(
+  "diff patching draws the picture in text cells, and redraws nothing while it stands still",
+  () => {
+    const { t, game } = renderApp({ iwad: testWad, frames: "diff" });
+    // Doom's title screen stays still for a few seconds before the demo
+    game()!.advance(40);
+    expect(t.frame()).toContain("diff patching");
+    const [picture] = t.screen().images;
+    // Half-block characters only, even where the terminal could show pixels
+    expect(picture?.graphics).toBe(false);
+
+    const shown = game()!.picture;
+    const written = t.terminal.output.length;
+    game()!.advance(20);
+    t.frame();
+    expect(game()!.picture).toBe(shown);
+    // Only the status line may change (its fps); the picture's cells don't
+    const output = t.terminal.output.slice(written);
+    expect(output).not.toContain("▀");
+  },
+);
+
+test.skipIf(!testWad)(
+  "the options menu switches between the game loop and diff patching",
+  () => {
+    const { t, game } = renderApp({ iwad: testWad });
+    game()!.advance(2);
+    expect(t.frame()).toContain("bitmap ·");
+    t.press("m");
+    expect(t.frame()).toContain("(●) game loop");
+    t.press("ArrowRight");
+    expect(t.frame()).toContain("(●) diff patching");
+    expect(t.frame()).toContain("redraws only the cells that change");
+    t.press("Escape");
+    game()!.advance(2);
+    expect(t.frame()).toContain("diff patching ·");
+    // Doom's rate and what really reaches the terminal, side by side
+    expect(t.frame()).toMatch(/Doom \d+ fps · terminal \d+ fps, \d+ [KM]?B\/s/);
+    expect(game()!.onlyChanges).toBe(true);
   },
 );

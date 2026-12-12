@@ -9,13 +9,19 @@
   terminal with AMD FSR 1. (FSR 3 combines frames over time, which can smear
   a flat picture that changes every frame; the options menu can turn it on.) The "bitmap" renderer shows the pixels with
   mudui's plain <bitmap>, for terminals or machines where three.js is slow.
+
+  Both of those are the "game loop" frame mode. In the "diff patching" mode
+  the picture is painted into the cells with half-block characters, like the
+  rest of the UI, so mudui only writes the cells that changed since the last
+  frame (and the game skips pictures that didn't change at all).
 -->
 <script lang="ts">
-  import { useApp, type MouseEvent } from "mudui";
+  import { useApp, type MouseEvent, type RgbaImage } from "mudui";
   import { ThreeView, type ThreeViewStats } from "mudui/three";
   import * as THREE from "three";
   import { onDestroy } from "svelte";
   import type { DoomGame } from "./game.svelte.ts";
+  import { OutputMeter } from "./meter.svelte.ts";
   import type { Options } from "./options.svelte.ts";
   import { DOOM_ASPECT, squarePixels, type Renderer } from "./picture.ts";
   import { SCREEN_HEIGHT, SCREEN_WIDTH } from "./engine.ts";
@@ -35,7 +41,11 @@
     onstats?: (stats: ThreeViewStats) => void;
   } = $props();
 
-  const renderer: Renderer = $derived(options.renderer);
+  const diffPatching = $derived(options.frames === "diff");
+  /** The renderer in the game loop mode, or null when diff patching */
+  const renderer: Renderer | null = $derived(
+    diffPatching ? null : options.renderer,
+  );
 
   const app = useApp();
 
@@ -69,7 +79,21 @@
   );
   camera.position.z = 5;
 
+  // What really reaches the terminal, next to how fast Doom draws. (A frame
+  // that only shows the meter's new numbers isn't counted; with three.js,
+  // which also draws between Doom's pictures, that can miss one a second.)
+  const meter = new OutputMeter(app.terminal);
+  let lastPicture: RgbaImage | null = null;
+  const stopMeasuring = app.onFrame(() => {
+    meter.frameWritten(game.picture !== lastPicture);
+    lastPicture = game.picture;
+  });
+  const meterTimer = setInterval(() => meter.update(), 1000);
+
   onDestroy(() => {
+    stopMeasuring();
+    clearInterval(meterTimer);
+    meter.stop();
     geometry.dispose();
     material.dispose();
     texture.dispose();
@@ -133,13 +157,13 @@
   });
 
   const bitmapPicture = $derived(
-    renderer === "bitmap" && game.picture ? squarePixels(game.picture) : null,
+    renderer !== "three" && game.picture ? squarePixels(game.picture) : null,
   );
 
   let stats = $state.raw<ThreeViewStats | null>(null);
 
   const statusText = $derived.by(() => {
-    const parts = [`Doom ${game.fps} fps`];
+    const parts = [`Doom ${game.fps} fps`, `terminal ${meter.summary}`];
     if (renderer === "three" && stats) {
       parts.push(`view ${Math.round(stats.fps)} fps`, stats.renderDevice);
       if (stats.upscaledWith === "fsr3") parts.push("FSR 3");
@@ -154,6 +178,8 @@
       );
     } else if (renderer === "bitmap") {
       parts.push("bitmap");
+    } else {
+      parts.push("diff patching");
     }
     if (wadName) parts.push(wadName);
     parts.push("M: options");
@@ -191,7 +217,14 @@
       }}
     />
   {:else}
-    <bitmap src={bitmapPicture} fit="contain" grow width="100%" />
+    <!-- graphics={false} keeps the picture in the cells while diff patching -->
+    <bitmap
+      src={bitmapPicture}
+      graphics={!diffPatching}
+      fit="contain"
+      grow
+      width="100%"
+    />
   {/if}
 </box>
 {#if options.showStatus}

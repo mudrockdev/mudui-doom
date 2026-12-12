@@ -53,12 +53,17 @@ export class DoomGame {
   picture = $state.raw<RgbaImage | null>(null);
   /** Doom's output, newest last */
   log = $state.raw<string[]>([]);
-  /** Pictures Doom drew in the last second */
+  /** Pictures Doom drew in the last second, changed or not */
   fps = $state(0);
   /** While paused (for the options menu), time stands still for Doom */
   paused = $state(false);
   /** Which audio player plays the sound, or why none does. Empty with sound off. */
   soundStatus = $state("");
+  /**
+   * Skip a picture that is the same as the last one, so nothing redraws
+   * while nothing moves (such as on the title screen)
+   */
+  onlyChanges = false;
 
   #engine: DoomEngine | null = null;
   #timer: ReturnType<typeof setInterval> | null = null;
@@ -280,13 +285,23 @@ export class DoomGame {
     }
   }
 
+  /** Shows Doom's current picture, unless it is skipped as unchanged */
   #showPicture() {
     if (!this.#engine) return;
+    if (this.onlyChanges && this.#samePicture(this.#engine.pixels)) return;
     this.picture = {
       width: SCREEN_WIDTH,
       height: SCREEN_HEIGHT,
       pixels: this.#engine.pixels.slice(),
     };
+  }
+
+  #samePicture(pixels: Uint8Array): boolean {
+    const shown = this.picture?.pixels;
+    if (!shown) return false;
+    const view = (bytes: Uint8Array) =>
+      Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return view(shown).equals(view(pixels));
   }
 
   #countFrame(now: number) {

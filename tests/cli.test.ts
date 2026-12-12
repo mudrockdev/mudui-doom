@@ -14,6 +14,7 @@ test("without arguments, there is no IWAD and the picker is shown", () => {
   expect(options.iwad).toBeUndefined();
   expect(options.pwads).toEqual([]);
   // Not given: the saved options are used
+  expect(options.frames).toBeUndefined();
   expect(options.renderer).toBeUndefined();
   expect(options.showStatus).toBeUndefined();
   expect(options.alwaysRun).toBeUndefined();
@@ -39,6 +40,8 @@ test("PWADs, map, skill and the other options", () => {
     "MAP07",
     "--skill",
     "4",
+    "--frames",
+    "diff",
     "--renderer",
     "bitmap",
     "--no-status",
@@ -48,6 +51,7 @@ test("PWADs, map, skill and the other options", () => {
   expect(options.pwads).toEqual(["a.wad", "b.wad"]);
   expect(options.warp).toBe("MAP07");
   expect(options.skill).toBe(4);
+  expect(options.frames).toBe("diff");
   expect(options.renderer).toBe("bitmap");
   expect(options.showStatus).toBe(false);
   expect(options.alwaysRun).toBe(true);
@@ -69,6 +73,9 @@ test("bad arguments exit with a message", () => {
   expect(() => parseCommandLine(["--skill", "9"])).toThrow(CommandExit);
   expect(output.join("")).toContain("expected a skill from 1");
   expect(() => parseCommandLine(["--renderer", "ascii"])).toThrow(CommandExit);
+  expect(() => parseCommandLine(["--frames", "sometimes"])).toThrow(
+    CommandExit,
+  );
   expect(() => parseCommandLine(["--nope"])).toThrow("unknown option '--nope'");
 });
 

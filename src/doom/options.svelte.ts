@@ -17,7 +17,20 @@ export type Upscaler = "fsr3" | "fsr1" | "bilinear" | "none";
  */
 export type RenderSize = "doom" | "half" | "full";
 
+/**
+ * How the picture reaches the terminal:
+ *
+ * - `loop`: the renderer (three.js or bitmap) shows every picture Doom
+ *   draws, through the terminal's graphics protocol where there is one.
+ *   three.js redraws 35 times a second, whether or not anything changed.
+ * - `diff`: the picture is painted into the cells with half-block
+ *   characters, like the rest of the UI. mudui only redraws when the picture
+ *   changes, and only writes the cells that differ from the last frame.
+ */
+export type FrameMode = "loop" | "diff";
+
 export interface Options {
+  frames: FrameMode;
   renderer: Renderer;
   /** Draw on the GPU (through Vulkan), or on the CPU */
   gpu: boolean;
@@ -40,6 +53,7 @@ export interface Options {
 }
 
 export const defaultOptions: Options = {
+  frames: "loop",
   renderer: "three",
   gpu: true,
   upscaler: "fsr1",
@@ -72,6 +86,7 @@ export function cleanOptions(saved: unknown): Options {
   const between = (low: number, high: number) => (value: unknown) =>
     typeof value === "number" && value >= low && value <= high;
 
+  pick("frames", oneOf("loop", "diff"));
   pick("renderer", oneOf("three", "bitmap"));
   pick("gpu", boolean);
   pick("upscaler", oneOf("fsr3", "fsr1", "bilinear", "none"));

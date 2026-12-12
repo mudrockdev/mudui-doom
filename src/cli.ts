@@ -31,6 +31,11 @@ export const cli = command(pkg.name)
     { parse: skillLevel },
   )
   .option(
+    "--frames <mode>",
+    "loop (the renderer shows every picture) or diff (the picture is drawn in text cells, and only the cells that change are redrawn). Also in the options menu (M).",
+    { choices: ["loop", "diff"] },
+  )
+  .option(
     "--renderer <name>",
     "three (three.js, on the GPU, scaled with FSR) or bitmap (plain pixels). Also in the options menu (M).",
     { choices: ["three", "bitmap"] },
@@ -83,6 +88,7 @@ export function parseCommandLine(
     warp: options.warp,
     skill: options.skill,
     // These replace the saved options only when given
+    frames: options.frames as "loop" | "diff" | undefined,
     renderer: options.renderer as "three" | "bitmap" | undefined,
     showStatus: options.status === false ? false : undefined,
     alwaysRun: options.alwaysRun ? true : undefined,

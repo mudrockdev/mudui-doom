@@ -22,6 +22,7 @@
   import {
     cleanOptions,
     createOptions,
+    type FrameMode,
     type Options,
   } from "./doom/options.svelte.ts";
   import { loadSettings, saveSettings } from "./doom/paths.ts";
@@ -35,6 +36,7 @@
     warp,
     skill,
     doomArgs = [],
+    frames,
     renderer,
     showStatus,
     alwaysRun,
@@ -51,6 +53,7 @@
     /** Arguments passed to Doom unchanged */
     doomArgs?: string[];
     /** These replace the saved options when given */
+    frames?: FrameMode;
     renderer?: Renderer;
     showStatus?: boolean;
     alwaysRun?: boolean;
@@ -69,6 +72,7 @@
   // The options: saved ones, with the command line's on top
   const options = untrack(() => {
     const initial: Options = cleanOptions(loadSettings().options);
+    if (frames !== undefined) initial.frames = frames;
     if (renderer !== undefined) initial.renderer = renderer;
     if (showStatus !== undefined) initial.showStatus = showStatus;
     if (alwaysRun !== undefined) initial.alwaysRun = alwaysRun;
@@ -123,6 +127,7 @@
       keyTiming: () => options,
       sound: soundOn,
     });
+    next.onlyChanges = options.frames === "diff";
     ongame?.(next);
     if (next.start() === "running") game = next;
     else stopped(next);
@@ -151,6 +156,11 @@
 
   $effect(() => {
     if (game) game.sound = soundOn;
+  });
+
+  // While diff patching, a picture that didn't change isn't shown again
+  $effect(() => {
+    if (game) game.onlyChanges = options.frames === "diff";
   });
 
   function openMenu() {

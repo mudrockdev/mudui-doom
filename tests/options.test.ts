@@ -4,6 +4,7 @@ import { cleanOptions, defaultOptions } from "../src/doom/options.svelte.ts";
 test("keeps valid saved options and drops the rest", () => {
   expect(cleanOptions(undefined)).toEqual(defaultOptions);
   const options = cleanOptions({
+    frames: "diff",
     renderer: "bitmap",
     upscaler: "fsr9",
     sharpness: 1.5,
@@ -11,6 +12,8 @@ test("keeps valid saved options and drops the rest", () => {
     gpu: "yes",
     sound: false,
   });
+  expect(options.frames).toBe("diff");
+  expect(cleanOptions({ frames: "sometimes" }).frames).toBe("loop");
   expect(options.renderer).toBe("bitmap");
   expect(options.upscaler).toBe(defaultOptions.upscaler);
   expect(options.sharpness).toBe(1.5);
