@@ -1,9 +1,10 @@
 import { render } from "mudui";
 import App from "./App.svelte";
-import { cli } from "./cli.ts";
+import { parseCommandLine } from "./cli.ts";
 
 // prints help or the version and exits for --help and --version, or an error for bad arguments
-const { options } = cli.parse();
+const options = parseCommandLine();
 
-const app = render(App, { props: { step: options.step } });
+// Doom draws 35 pictures a second; the app's own limit is above that
+const app = render(App, { props: options, fps: 60 });
 await app.waitUntilExit();

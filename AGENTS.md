@@ -16,8 +16,10 @@ A terminal app built with [Svelte 5](https://svelte.dev) and [mudui](https://mud
 - `src/main.ts`: the entry point. It parses the command line and renders `App`.
 - `src/App.svelte`: the root component.
 - `src/cli.ts`: command line options, defined with `mudui/cli`.
-- `tests/`: tests, run with `bun test`.
-
+- `src/WadPicker.svelte`: the picker for IWADs and PWADs.
+- `src/doom/`: the engine wrapper (`engine.ts`), the C sources it compiles (`sources.ts`, a Bun macro), the game loop (`game.svelte.ts`), keys (`input.ts`), WAD files (`wad.ts`), and the picture (`DoomView.svelte`).
+- `engine/`: our C code. `doom.patch` holds our changes to the original source in `doom/` (a submodule, never edited); the `.c` files are the system layer. Change the patch with `bun scripts/engine-source.ts edit`, then `diff` (see the README).
+- `tests/`: tests, run with `bun test`. Tests that need a WAD use the first one in `wad/` and are skipped without one.
 
 - `bunfig.toml`: preloads `mudui/preload`, the Bun plugin that compiles `.svelte` files for the terminal. Keep it, or nothing will render.
 - `svelte.config.ts`: tells editors and `svelte-check` that the components use mudui's custom renderer.
@@ -41,7 +43,6 @@ Builds use `mudui build` (see `bunx mudui build --help`). For custom builds, wri
 - Common attributes: `gap`, `padding`, `grow`, `width`, `height`, `align`, `justify`, `border`, `title`, `color`, `bg`, `bold` and `dim`.
 - Sizes are in terminal cells, not pixels, and there is no CSS. Style with attributes.
 - Ready-made components come from `"mudui"`: `Panel`, `Button`, `TextInput`, `Select`, `Table`, `Tabs`, `Modal`, `ScrollView`, `KeyHints` and more.
-
 
 - Handle keys with `useInput((event) => ...)` and check them with `event.is("q")`. Get the app with `useApp()`, for example to call `app.exit()`.
 - The API reference lists every component, prop and function: https://mudui.mudrock.dev/api/

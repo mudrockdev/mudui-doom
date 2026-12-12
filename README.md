@@ -1,101 +1,103 @@
 # mudui-doom
 
-A terminal app built with [Svelte](https://svelte.dev) and [mudui](https://www.npmjs.com/package/mudui).
+Play id Software's Doom in the terminal. The engine is the original source (linuxdoom 1.10), compiled when the app starts by Bun's built-in C compiler. The picture is drawn with [three.js](https://threejs.org) through [mudui](https://www.npmjs.com/package/mudui): on the GPU where there is one, and scaled up to the terminal with AMD FSR.
+
+## What you need
+
+- [Bun](https://bun.sh) 1.4.5 or newer, or a single executable from `bun run build`
+- The C headers of your system, which the engine is compiled against:
+  - Fedora: `sudo dnf install glibc-devel`
+  - Debian and Ubuntu: `sudo apt install libc6-dev`
+  - Alpine: `apk add musl-dev`
+  - macOS: `xcode-select --install` (not tried yet)
+- A WAD: the game's data. None ship with the app. Use `doom.wad`, `doom2.wad`, `tnt.wad` or `plutonia.wad` from a copy of the game, the shareware `doom1.wad`, or the free [Freedoom](https://freedoom.github.io) WADs.
+- A terminal with a graphics protocol (kitty, Ghostty, WezTerm, iTerm2, or one with sixel) shows real pixels. Other terminals, and tmux, show half-block characters.
+
+## Playing
+
+```sh
+bun start                          # pick a WAD
+bun start doom2.wad                # play a game
+bun start doom2.wad --file maps.wad --warp MAP07 --skill 4
+bun start doom.wad -- -fast -nomonsters    # anything after -- goes to Doom
+bun start --help                   # every option
+```
+
+Without an IWAD, a picker lists the WADs in the current folder, `wad/`, `$DOOMWADDIR`, `$DOOMWADPATH`, `~/.local/share/doom`, `/usr/share/games/doom` and `/usr/share/doom`. You can also type a path, and choose PWADs (maps and mods) to load on top. It remembers the last choice. When Doom stops with an error, the picker shows why.
+
+| Key                | Does                              |
+| ------------------ | --------------------------------- |
+| arrows, W A S D    | move and turn (with Shift to run) |
+| F, left click      | fire                              |
+| Space, right click | use: open doors, press switches   |
+| 1 to 7             | choose a weapon                   |
+| Tab                | map                               |
+| Escape             | Doom's menu                       |
+| M                  | options                           |
+| Ctrl+C             | quit at once                      |
+
+The cheat codes work too.
+
+Terminals that speak the kitty keyboard protocol (kitty, Ghostty, WezTerm, foot) report when a key is let go. There, keys stop at once, several keys work together (move and turn), Ctrl fires and Alt strafes.
+
+Other terminals report only presses. There a key counts as held for a moment after its last press: 220 ms after the first press, long enough for the terminal's key repeat to start, then about twice the repeat interval, which the game learns as you hold a key. Moving and turning at the same time doesn't work there, because the terminal only repeats the last key held.
+
+M opens the options, which pause the game:
+
+- Picture: three.js or the plain bitmap renderer; GPU or CPU; FSR 3, FSR 1, bilinear or no upscaling; render at Doom's size, half the window or the full window; FSR sharpening; frame generation; the status line.
+- Keys: always run; real key releases; and, without them, how long a key counts as held.
+
+The options are saved, and these command line options override them:
+
+- `--renderer bitmap` draws with mudui's plain `<bitmap>` instead of three.js, for terminals or machines where three.js is slow.
+- `--no-status` hides the status line (frame rates, where the picture is drawn, and the WAD).
+- `--always-run` runs without holding Shift.
+
+Saves and Doom's settings are kept in `~/.local/share/mudui-doom/` (or `$XDG_DATA_HOME/mudui-doom/`), with saves apart for each IWAD.
+
+There is no sound yet, and no multiplayer.
+
+## How it works
+
+```
+ doom/linuxdoom-1.10 ──┐
+ engine/doom.patch ────┼─► cache/ ─► cc() ─► native code in the Bun process
+ engine/*.c (system) ──┘                              │
+                                                      │ RGBA picture, 35 times a second
+ keys and mouse ─► src/doom/input.ts ─► Doom events   ▼
+                                     ThreeView (three.js quad, FSR) ─► terminal
+```
+
+- `doom/`: id's source, a git submodule. It is never changed.
+- `engine/doom.patch`: our changes to it. Doom runs one frame per call instead of looping forever; the screen wipe runs a step per frame; it takes `-iwad`, `-savedir` and `-config`; the IWADs' version 1.9 demos play; W, A, S, D and F work like the arrows and fire; the renderer's limits are higher; and there are fixes for 64-bit systems and for bugs in the original code that broke the heap.
+- `engine/*.c`: the system layer that replaces linuxdoom's X11, sound and network code. `host.c` has the functions Bun calls. Errors and quitting jump back to Bun (`longjmp`) instead of calling `exit()`, which would close the whole app.
+- `src/doom/sources.ts`: applies the patch and puts everything in one C file. It runs as a Bun macro, so the sources end up inside single executables and the npm package.
+- `src/doom/engine.ts`: writes the sources to a folder named after their hash (`cache/` when running from this repository, `~/.cache/mudui-doom` otherwise), compiles them with `cc()` from `bun:ffi` (TinyCC, a few milliseconds), and wraps the result. Each game compiles a fresh engine, since Doom keeps its state in global variables.
+- `src/doom/game.svelte.ts`: runs the engine on a timer and keeps its picture, status and log for the UI.
+- `src/doom/DoomView.svelte`: the picture, as a texture on a quad in a three.js scene, rendered at about Doom's size and scaled up with FSR 1.
+
+## Development
 
 ```sh
 bun run dev       # run, restarting on changes
-bun start         # run
-bun start --help  # command line options, defined in src/cli.ts
 bun test          # test
 bun run format    # format the code
-
-bun run build           # a single executable for this machine, in dist/
-bun run build:linux     # single executables for other platforms
-bun run build:windows
-bun run build:darwin    # Apple Silicon; `bunx mudui build darwin-x64` for Intel
-bun run build:npm       # the npm package's CLI, dist/mudui-doom.js
+bun run build     # a single executable for this machine, in dist/
+bun run build:npm # the npm package's CLI, dist/mudui-doom.js
 ```
 
-Edit `src/App.svelte` to get started.
+Tests that need a WAD use the first one in `wad/`, and are skipped when there is none.
 
-## Building
-
-The `build` scripts run `mudui build`, which compiles the `.svelte` files for the terminal and bundles everything into `dist/`. Run `bunx mudui build --help` for every option:
+To change the engine's patch:
 
 ```sh
-bunx mudui build linux-arm64 darwin-x64   # any platforms, cross-compiled from this machine
-bunx mudui build linux-x64-musl           # Alpine Linux
-bunx mudui build --trim                   # leave the parts of Bun the app doesn't use out
+bun scripts/engine-source.ts edit   # the patched source, in .work/patched
+# edit the files in .work/patched
+bun scripts/engine-source.ts diff   # writes engine/doom.patch
 ```
 
-Next to the executables, `dist/SHASUMS256.txt` lists their SHA-256 hashes. Upload it with them when you publish a release.
+Two things to know about code compiled by Bun's TinyCC: `malloc` and `free` are Bun's own allocator, so memory from C library functions such as `strdup` must not be freed with `free`. And TinyCC has no `alloca`.
 
-### Ahead-of-time compilation
+## License
 
-`bun run build:aot` compiles the app to machine code with Bun's new ahead-of-time compiler, so it starts faster and the executable is smaller. It is experimental:
-
-- So far only Bun canary has the compiler. `--bun canary` downloads it once and builds with it; your own Bun stays as it is.
-- It only builds for the machine it runs on. Build each platform on that platform, such as in a CI matrix.
-- Type errors in `src/` stop the build.
-
-`--bun` also takes a release (`--bun 1.4.5`), a pull request in Bun's repository (`--bun '#12345'`), a commit (`--bun 3f9a1c2`) or the path of a Bun executable.
-
-### A build script
-
-For more control, write `build.ts` and run it with `bun build.ts`:
-
-```ts
-import { build } from "mudui/build";
-
-await build({
-  targets: ["linux", "darwin", "windows", "npm"],
-  aot: false,
-  config: { define: { "process.env.DEBUG": "false" } }, // any Bun.build option
-});
-```
-
-`mudui/build` also exports `bunBuildConfig()`, which returns the `Bun.build` config for a target, to change it and call `Bun.build` yourself.
-
-## Updates
-
-`mudui/update` can check for new versions and update the executable in place. It is optional: add it to `src/main.ts` if you want it.
-
-```ts
-import { autoUpdate, githubReleases } from "mudui/update";
-import pkg from "../package.json" with { type: "json" };
-
-const updates = autoUpdate({
-  name: pkg.name,
-  version: pkg.version,
-  source: githubReleases({ repo: "you/mudui-doom" }),
-});
-
-// … render the app and wait until it exits, then:
-await updates.report();
-```
-
-It checks at most once a day, in the background. It installs new versions of executables and prints a message after the app exits. Major updates (1.x to 2.0) are only reported, unless you set `allowMajor: true`. Downloads must match the checksums in `SHASUMS256.txt`. You can also add your own check with `verify`, such as a signature.
-
-To publish a release on GitHub, tag it with the version (`v1.2.0`). Then upload the executables from `dist/` and `SHASUMS256.txt`. Releases can also come from the npm registry (`npmRegistry()`), a JSON file on your own server (`jsonManifest()`), or your own source. People can turn the checks off with the `NO_UPDATE_NOTIFIER` environment variable.
-
-## Translations
-
-
-`mudui/i18n` translates the app with [Paraglide JS](https://paraglidejs.com) and the inlang message format. It is optional: run `bun add -d @inlang/paraglide-js` and follow the [mudui translations guide](https://github.com/mudrockdev/mudui/blob/main/docs/translations.md), or start a new project with `bun create mudui --i18n`. The text on screen updates when the locale changes, and the locale can come from the terminal's language (`LANG`).
-
-## Publishing
-
-`build:npm` bundles the app, mudui and Svelte into one JavaScript file, so the package has no
-runtime dependencies. It runs on [Bun](https://bun.sh), so users install it with:
-
-```sh
-bun i -g mudui-doom
-```
-
-Set `version` in `package.json`, then:
-
-```sh
-bun publish     # runs the tests and builds dist/mudui-doom.js first
-```
-
-Users without Bun can download a single executable from the `build:*` scripts instead.
+GPL-2.0, the license id Software released the Doom source under. See `LICENSE`.

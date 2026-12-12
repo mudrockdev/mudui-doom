@@ -1,0 +1,18 @@
+import { expect, test } from "bun:test";
+import { cleanOptions, defaultOptions } from "../src/doom/options.svelte.ts";
+
+test("keeps valid saved options and drops the rest", () => {
+  expect(cleanOptions(undefined)).toEqual(defaultOptions);
+  const options = cleanOptions({
+    renderer: "bitmap",
+    upscaler: "fsr9",
+    sharpness: 1.5,
+    firstHold: -4,
+    gpu: "yes",
+  });
+  expect(options.renderer).toBe("bitmap");
+  expect(options.upscaler).toBe(defaultOptions.upscaler);
+  expect(options.sharpness).toBe(1.5);
+  expect(options.firstHold).toBe(defaultOptions.firstHold);
+  expect(options.gpu).toBe(true);
+});

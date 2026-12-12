@@ -1,0 +1,1170 @@
+diff -ruN a/d_main.c b/d_main.c
+--- a/d_main.c
++++ b/d_main.c
+@@ -190,6 +190,11 @@
+ extern  int             showMessages;
+ void R_ExecuteSetViewSize (void);
+ 
++// mudui-doom: the screen wipe in progress, drawn by D_WipeStep
++static boolean		wipe_running = false;
++static int		wipe_start;
++static int D_WipeStep (void);
++
+ void D_Display (void)
+ {
+     static  boolean		viewactivestate = false;
+@@ -198,11 +203,7 @@
+     static  boolean		fullscreen = false;
+     static  gamestate_t		oldgamestate = -1;
+     static  int			borderdrawcount;
+-    int				nowtime;
+-    int				tics;
+-    int				wipestart;
+     int				y;
+-    boolean			done;
+     boolean			wipe;
+     boolean			redrawsbar;
+ 
+@@ -326,22 +327,32 @@
+     // wipe update
+     wipe_EndScreen(0, 0, SCREENWIDTH, SCREENHEIGHT);
+ 
+-    wipestart = I_GetTime () - 1;
++    // mudui-doom: D_RunFrame draws the wipe one step per frame,
++    // instead of a loop here that would block the host until it ends
++    wipe_start = I_GetTime () - 1;
++    wipe_running = true;
++    D_WipeStep ();
++}
+ 
+-    do
+-    {
+-	do
+-	{
+-	    nowtime = I_GetTime ();
+-	    tics = nowtime - wipestart;
+-	} while (!tics);
+-	wipestart = nowtime;
+-	done = wipe_ScreenWipe(wipe_Melt
+-			       , 0, 0, SCREENWIDTH, SCREENHEIGHT, tics);
+-	I_UpdateNoBlit ();
+-	M_Drawer ();                            // menu is drawn even on top of wipes
+-	I_FinishUpdate ();                      // page flip or blit buffer
+-    } while (!done);
++
++//
++// D_WipeStep
++// mudui-doom: one step of the screen wipe that D_Display started
++//
++static int D_WipeStep (void)
++{
++    int nowtime = I_GetTime ();
++    int tics = nowtime - wipe_start;
++
++    if (tics <= 0)
++	return 0;                               // too early for the next step
++    wipe_start = nowtime;
++    if (wipe_ScreenWipe(wipe_Melt, 0, 0, SCREENWIDTH, SCREENHEIGHT, tics))
++	wipe_running = false;
++    I_UpdateNoBlit ();
++    M_Drawer ();                            // menu is drawn even on top of wipes
++    I_FinishUpdate ();                      // page flip or blit buffer
++    return tics;
+ }
+ 
+ 
+@@ -366,44 +377,59 @@
+ 	
+     I_InitGraphics ();
+ 
+-    while (1)
+-    {
+-	// frame syncronous IO operations
+-	I_StartFrame ();                
+-	
+-	// process one or more tics
+-	if (singletics)
+-	{
+-	    I_StartTic ();
+-	    D_ProcessEvents ();
+-	    G_BuildTiccmd (&netcmds[consoleplayer][maketic%BACKUPTICS]);
+-	    if (advancedemo)
+-		D_DoAdvanceDemo ();
+-	    M_Ticker ();
+-	    G_Ticker ();
+-	    gametic++;
+-	    maketic++;
+-	}
+-	else
+-	{
+-	    TryRunTics (); // will run at least one tic
+-	}
+-		
+-	S_UpdateSounds (players[consoleplayer].mo);// move positional sounds
++    // mudui-doom: the loop is gone. The host keeps its own event loop
++    // running and calls D_RunFrame for each frame.
++}
+ 
+-	// Update display, next frame, with current state.
+-	D_Display ();
+ 
+-#ifndef SNDSERV
+-	// Sound mixing for the buffer is snychronous.
+-	I_UpdateSound();
+-#endif	
+-	// Synchronous sound output is explicitly called.
+-#ifndef SNDINTR
+-	// Update sound output.
+-	I_SubmitSound();
+-#endif
++//
++// D_RunFrame
++// mudui-doom: one pass of the original D_DoomLoop. It runs the tics that
++// are due and draws a new picture when any ran. Returns how many ran.
++//
++int D_RunFrame (void)
++{
++    int		before = gametic;
++
++    // the screen wipe pauses the game, like it did in the original loop
++    if (wipe_running)
++	return D_WipeStep ();
++
++    // frame syncronous IO operations
++    I_StartFrame ();
++
++    // process one or more tics
++    if (singletics)
++    {
++	I_StartTic ();
++	D_ProcessEvents ();
++	G_BuildTiccmd (&netcmds[consoleplayer][maketic%BACKUPTICS]);
++	if (advancedemo)
++	    D_DoAdvanceDemo ();
++	M_Ticker ();
++	G_Ticker ();
++	gametic++;
++	maketic++;
++    }
++    else
++    {
++	TryRunTics (); // mudui-doom: runs no tics when none are due yet
+     }
++
++    if (gametic == before)
++	return 0;
++
++    S_UpdateSounds (players[consoleplayer].mo);// move positional sounds
++
++    // Update display, next frame, with current state.
++    D_Display ();
++
++    // Sound mixing for the buffer is snychronous.
++    I_UpdateSound();
++    // Update sound output.
++    I_SubmitSound();
++
++    return gametic - before;
+ }
+ 
+ 
+@@ -584,7 +610,9 @@
+     sprintf(doom2wad, "%s/doom2.wad", doomwaddir);
+ 
+     // Retail.
+-    doomuwad = malloc(strlen(doomwaddir)+1+8+1);
++    // mudui-doom: 9 instead of 8, the length of "doomu.wad". The old size
++    // wrote one byte past the end, which broke the heap.
++    doomuwad = malloc(strlen(doomwaddir)+1+9+1);
+     sprintf(doomuwad, "%s/doomu.wad", doomwaddir);
+     
+     // Registered.
+@@ -614,6 +642,33 @@
+     sprintf(basedefault, "%s/.doomrc", home);
+ #endif
+ 
++    // mudui-doom: the host picks the IWAD and tells which game it is,
++    // since the file can have any name and be in any folder
++    {
++	int	iwad = M_CheckParm ("-iwad");
++	int	mode = M_CheckParm ("-gamemode");
++
++	if (iwad && iwad < myargc-1)
++	{
++	    char*	name = mode && mode < myargc-1 ? myargv[mode+1] : "";
++
++	    if (!*name)
++		gamemode = indetermined;	// D_DoomMain looks at the lumps
++	    else if (!strcmp (name, "shareware"))
++		gamemode = shareware;
++	    else if (!strcmp (name, "registered"))
++		gamemode = registered;
++	    else if (!strcmp (name, "retail"))
++		gamemode = retail;
++	    else if (!strcmp (name, "commercial"))
++		gamemode = commercial;
++	    else
++		I_Error ("Unknown game mode \"%s\"", name);
++	    D_AddFile (myargv[iwad+1]);
++	    return;
++	}
++    }
++
+     if (M_CheckParm ("-shdev"))
+     {
+ 	gamemode = shareware;
+@@ -1019,6 +1074,23 @@
+ 
+     printf ("W_Init: Init WADfiles.\n");
+     W_InitMultipleFiles (wadfiles);
++
++    // mudui-doom: tell the game from its maps, for an IWAD given with -iwad
++    // without -gamemode
++    if (gamemode == indetermined && M_CheckParm ("-iwad"))
++    {
++	if (W_CheckNumForName ("MAP01") >= 0)
++	    gamemode = commercial;
++	else if (W_CheckNumForName ("E4M1") >= 0)
++	    gamemode = retail;
++	else if (W_CheckNumForName ("E3M1") >= 0)
++	    gamemode = registered;
++	else if (W_CheckNumForName ("E1M1") >= 0)
++	    gamemode = shareware;
++	else
++	    I_Error ("%s has no maps of Doom or Doom II. Is it an IWAD?",
++		     wadfiles[0]);
++    }
+     
+ 
+     // Check for -file in shareware
+@@ -1057,7 +1129,7 @@
+ 	    "                      press enter to continue\n"
+ 	    "===========================================================================\n"
+ 	    );
+-	getchar ();
++	// mudui-doom: no waiting for enter, which would read the terminal's input
+     }
+ 	
+ 
+@@ -1137,23 +1209,22 @@
+     {
+ 	singledemo = true;              // quit after one demo
+ 	G_DeferedPlayDemo (myargv[p+1]);
+-	D_DoomLoop ();  // never returns
++	D_DoomLoop ();
++	return;     // mudui-doom: D_DoomLoop returns now
+     }
+ 	
+     p = M_CheckParm ("-timedemo");
+     if (p && p < myargc-1)
+     {
+ 	G_TimeDemo (myargv[p+1]);
+-	D_DoomLoop ();  // never returns
++	D_DoomLoop ();
++	return;     // mudui-doom: D_DoomLoop returns now
+     }
+ 	
+     p = M_CheckParm ("-loadgame");
+     if (p && p < myargc-1)
+     {
+-	if (M_CheckParm("-cdrom"))
+-	    sprintf(file, "c:\\doomdata\\"SAVEGAMENAME"%c.dsg",myargv[p+1][0]);
+-	else
+-	    sprintf(file, SAVEGAMENAME"%c.dsg",myargv[p+1][0]);
++	G_SaveGameName (file, sizeof(file), myargv[p+1][0]-'0');	// mudui-doom
+ 	G_LoadGame (file);
+     }
+ 	
+@@ -1167,5 +1238,5 @@
+ 
+     }
+ 
+-    D_DoomLoop ();  // never returns
++    D_DoomLoop ();  // mudui-doom: returns now; the host calls D_RunFrame
+ }
+diff -ruN a/d_main.h b/d_main.h
+--- a/d_main.h
++++ b/d_main.h
+@@ -48,6 +48,10 @@
+ //
+ void D_DoomMain (void);
+ 
++// mudui-doom: one frame of the game loop, called by the host.
++// Returns how many tics ran.
++int D_RunFrame (void);
++
+ // Called by IO functions when input is detected.
+ void D_PostEvent (event_t* ev);
+ 
+diff -ruN a/d_net.c b/d_net.c
+--- a/d_net.c
++++ b/d_net.c
+@@ -711,25 +711,16 @@
+ 	}
+     }// demoplayback
+ 	
+-    // wait for new tics if needed
+-    while (lowtic < gametic/ticdup + counts)	
++    // mudui-doom: the original waited here until the next tic was due,
++    // which would block the host. Now it returns, and the host calls again
++    // on its next frame.
++    if (lowtic < gametic/ticdup)
++	I_Error ("TryRunTics: lowtic < gametic");
++    if (lowtic < gametic/ticdup + counts)
+     {
+-	NetUpdate ();   
+-	lowtic = MAXINT;
+-	
+-	for (i=0 ; i<doomcom->numnodes ; i++)
+-	    if (nodeingame[i] && nettics[i] < lowtic)
+-		lowtic = nettics[i];
+-	
+-	if (lowtic < gametic/ticdup)
+-	    I_Error ("TryRunTics: lowtic < gametic");
+-				
+-	// don't stay in here forever -- give the menu a chance to work
+-	if (I_GetTime ()/ticdup - entertic >= 20)
+-	{
+-	    M_Ticker ();
++	if (lowtic == gametic/ticdup)
+ 	    return;
+-	} 
++	counts = lowtic - gametic/ticdup;
+     }
+     
+     // run the count * ticdup dics
+diff -ruN a/g_game.c b/g_game.c
+--- a/g_game.c
++++ b/g_game.c
+@@ -71,7 +71,9 @@
+ #include "g_game.h"
+ 
+ 
+-#define SAVEGAMESIZE	0x2c000
++// mudui-doom: raised from 0x2c000, since structs with pointers are bigger on
++// 64-bit systems, and the buffer is now its own allocation (G_DoSaveGame)
++#define SAVEGAMESIZE	0x100000
+ #define SAVESTRINGSIZE	24
+ 
+ 
+@@ -181,6 +183,25 @@
+ #define NUMKEYS		256 
+ 
+ boolean         gamekeydown[NUMKEYS]; 
++
++// mudui-doom: set by the host (engine/host.c)
++extern int host_always_run;
++
++// mudui-doom: W and S move like the up and down arrows, A and D turn like
++// the left and right arrows, and F fires (terminals can't report Ctrl on its
++// own). The letters still reach the cheat codes, unlike a remapping would.
++static int G_MovementAlias (int key)
++{
++    switch (key)
++    {
++      case 'w': return key_up;
++      case 's': return key_down;
++      case 'a': return key_left;
++      case 'd': return key_right;
++      case 'f': return key_fire;
++    }
++    return -1;
++}
+ int             turnheld;				// for accelerative turning 
+  
+ boolean		mousearray[4]; 
+@@ -256,6 +277,9 @@
+     strafe = gamekeydown[key_strafe] || mousebuttons[mousebstrafe] 
+ 	|| joybuttons[joybstrafe]; 
+     speed = gamekeydown[key_speed] || joybuttons[joybspeed];
++    // mudui-doom: with "always run", the run key walks instead
++    if (host_always_run)
++	speed = !speed;
+  
+     forward = side = 0;
+     
+@@ -565,11 +589,15 @@
+ 	} 
+ 	if (ev->data1 <NUMKEYS) 
+ 	    gamekeydown[ev->data1] = true; 
++	if (G_MovementAlias (ev->data1) >= 0)
++	    gamekeydown[G_MovementAlias (ev->data1)] = true;
+ 	return true;    // eat key down events 
+  
+       case ev_keyup: 
+ 	if (ev->data1 <NUMKEYS) 
+ 	    gamekeydown[ev->data1] = false; 
++	if (G_MovementAlias (ev->data1) >= 0)
++	    gamekeydown[G_MovementAlias (ev->data1)] = false;
+ 	return false;   // always let key up events filter down 
+ 		 
+       case ev_mouse: 
+@@ -1267,21 +1295,35 @@
+     sendsave = true; 
+ } 
+  
++//
++// G_SaveGameName
++// mudui-doom: replaces the file names written out in each place
++//
++void G_SaveGameName (char* name, int size, int slot)
++{
++    int		p = M_CheckParm ("-savedir");
++
++    if (p && p < myargc-1)
++	snprintf (name, size, "%s/"SAVEGAMENAME"%d.dsg", myargv[p+1], slot);
++    else
++	snprintf (name, size, SAVEGAMENAME"%d.dsg", slot);
++}
++
+ void G_DoSaveGame (void) 
+ { 
+-    char	name[100]; 
++    char	name[256]; 	// mudui-doom: was 100, too short for a folder
+     char	name2[VERSIONSIZE]; 
+     char*	description; 
+     int		length; 
+     int		i; 
+ 	
+-    if (M_CheckParm("-cdrom"))
+-	sprintf(name,"c:\\doomdata\\"SAVEGAMENAME"%d.dsg",savegameslot);
+-    else
+-	sprintf (name,SAVEGAMENAME"%d.dsg",savegameslot); 
++    G_SaveGameName (name, sizeof(name), savegameslot);
+     description = savedescription; 
+ 	 
+-    save_p = savebuffer = screens[1]+0x4000; 
++    // mudui-doom: was screens[1]+0x4000, which is too small for big levels
++    save_p = savebuffer = malloc (SAVEGAMESIZE);
++    if (!savebuffer)
++	I_Error ("Not enough memory to save the game");
+ 	 
+     memcpy (save_p, description, SAVESTRINGSIZE); 
+     save_p += SAVESTRINGSIZE; 
+@@ -1310,6 +1352,7 @@
+     if (length > SAVEGAMESIZE) 
+ 	I_Error ("Savegame buffer overrun"); 
+     M_WriteFile (name, savebuffer, length); 
++    free (savebuffer);
+     gameaction = ga_nothing; 
+     savedescription[0] = 0;		 
+ 	 
+@@ -1586,12 +1629,14 @@
+ 	 
+     gameaction = ga_nothing; 
+     demobuffer = demo_p = W_CacheLumpName (defdemoname, PU_STATIC); 
+-    if ( *demo_p++ != VERSION)
++    // mudui-doom: the IWADs' demos are from version 1.9, which has the same format
++    if ( *demo_p != VERSION && *demo_p != 109)
+     {
+       fprintf( stderr, "Demo is from a different game version!\n");
+       gameaction = ga_nothing;
+       return;
+     }
++    demo_p++;
+     
+     skill = *demo_p++; 
+     episode = *demo_p++; 
+diff -ruN a/g_game.h b/g_game.h
+--- a/g_game.h
++++ b/g_game.h
+@@ -46,6 +46,10 @@
+ // calls P_SetupLevel or W_EnterWorld.
+ void G_LoadGame (char* name);
+ 
++// mudui-doom: the file name for a save slot, in the folder given
++// with -savedir (or the current folder)
++void G_SaveGameName (char* name, int size, int slot);
++
+ void G_DoLoadGame (void);
+ 
+ // Called by M_Responder.
+diff -ruN a/info.c b/info.c
+--- a/info.c
++++ b/info.c
+@@ -37,7 +37,9 @@
+ 
+ #include "p_mobj.h"
+ 
+-char *sprnames[NUMSPRITES] = {
++// mudui-doom: one more, for the NULL at the end that R_InitSpriteDefs
++// looks for. Without it, it read past the end of the list.
++char *sprnames[NUMSPRITES+1] = {
+     "TROO","SHTG","PUNG","PISG","PISF","SHTF","SHT2","CHGG","CHGF","MISG",
+     "MISF","SAWG","PLSG","PLSF","BFGG","BFGF","BLUD","PUFF","BAL1","BAL2",
+     "PLSS","PLSE","MISL","BFS1","BFE1","BFE2","TFOG","IFOG","PLAY","POSS",
+@@ -51,7 +53,8 @@
+     "POL3","POL1","POL6","GOR2","GOR3","GOR4","GOR5","SMIT","COL1","COL2",
+     "COL3","COL4","CAND","CBRA","COL6","TRE1","TRE2","ELEC","CEYE","FSKU",
+     "COL5","TBLU","TGRN","TRED","SMBT","SMGT","SMRT","HDB1","HDB2","HDB3",
+-    "HDB4","HDB5","HDB6","POB1","POB2","BRS1","TLMP","TLP2"
++    "HDB4","HDB5","HDB6","POB1","POB2","BRS1","TLMP","TLP2",
++    NULL
+ };
+ 
+ 
+diff -ruN a/info.h b/info.h
+--- a/info.h
++++ b/info.h
+@@ -1156,7 +1156,7 @@
+ } state_t;
+ 
+ extern state_t	states[NUMSTATES];
+-extern char *sprnames[NUMSPRITES];
++extern char *sprnames[NUMSPRITES+1];	// mudui-doom: ends with NULL
+ 
+ 
+ 
+diff -ruN a/m_bbox.h b/m_bbox.h
+--- a/m_bbox.h
++++ b/m_bbox.h
+@@ -23,7 +23,9 @@
+ #ifndef __M_BBOX__
+ #define __M_BBOX__
+ 
+-#include <values.h>
++// mudui-doom: MAXINT and MININT come from doomtype.h, instead of the
++// old values.h, which needs headers that TinyCC lacks
++#include "doomtype.h"
+ 
+ #include "m_fixed.h"
+ 
+diff -ruN a/m_menu.c b/m_menu.c
+--- a/m_menu.c
++++ b/m_menu.c
+@@ -517,10 +517,7 @@
+ 	
+     for (i = 0;i < load_end;i++)
+     {
+-	if (M_CheckParm("-cdrom"))
+-	    sprintf(name,"c:\\doomdata\\"SAVEGAMENAME"%d.dsg",i);
+-	else
+-	    sprintf(name,SAVEGAMENAME"%d.dsg",i);
++	G_SaveGameName (name, sizeof(name), i);	// mudui-doom
+ 
+ 	handle = open (name, O_RDONLY | 0, 0666);
+ 	if (handle == -1)
+@@ -580,10 +577,7 @@
+ {
+     char    name[256];
+ 	
+-    if (M_CheckParm("-cdrom"))
+-	sprintf(name,"c:\\doomdata\\"SAVEGAMENAME"%d.dsg",choice);
+-    else
+-	sprintf(name,SAVEGAMENAME"%d.dsg",choice);
++    G_SaveGameName (name, sizeof(name), choice);	// mudui-doom
+     G_LoadGame (name);
+     M_ClearMenus ();
+ }
+diff -ruN a/m_misc.c b/m_misc.c
+--- a/m_misc.c
++++ b/m_misc.c
+@@ -31,6 +31,7 @@
+ #include <sys/types.h>
+ #include <fcntl.h>
+ #include <stdlib.h>
++#include <stdint.h>
+ #include <unistd.h>
+ 
+ #include <ctype.h>
+@@ -226,7 +227,9 @@
+ {
+     char*	name;
+     int*	location;
+-    int		defaultvalue;
++    // mudui-doom: intptr_t instead of int, so string settings
++    // can keep their pointer on 64-bit systems
++    intptr_t	defaultvalue;
+     int		scantranslate;		// PC scan code hack
+     int		untranslated;		// lousy hack
+ } default_t;
+@@ -254,15 +257,15 @@
+ 
+ // UNIX hack, to be removed. 
+ #ifdef SNDSERV
+-    {"sndserver", (int *) &sndserver_filename, (int) "sndserver"},
++    {"sndserver", (int *) &sndserver_filename, (intptr_t) "sndserver"},
+     {"mb_used", &mb_used, 2},
+ #endif
+     
+ #endif
+ 
+ #ifdef LINUX
+-    {"mousedev", (int*)&mousedev, (int)"/dev/ttyS0"},
+-    {"mousetype", (int*)&mousetype, (int)"microsoft"},
++    {"mousedev", (int*)&mousedev, (intptr_t) "/dev/ttyS0"},
++    {"mousetype", (int*)&mousetype, (intptr_t) "microsoft"},
+ #endif
+ 
+     {"use_mouse",&usemouse, 1},
+@@ -285,20 +288,28 @@
+ 
+     {"usegamma",&usegamma, 0},
+ 
+-    {"chatmacro0", (int *) &chat_macros[0], (int) HUSTR_CHATMACRO0 },
+-    {"chatmacro1", (int *) &chat_macros[1], (int) HUSTR_CHATMACRO1 },
+-    {"chatmacro2", (int *) &chat_macros[2], (int) HUSTR_CHATMACRO2 },
+-    {"chatmacro3", (int *) &chat_macros[3], (int) HUSTR_CHATMACRO3 },
+-    {"chatmacro4", (int *) &chat_macros[4], (int) HUSTR_CHATMACRO4 },
+-    {"chatmacro5", (int *) &chat_macros[5], (int) HUSTR_CHATMACRO5 },
+-    {"chatmacro6", (int *) &chat_macros[6], (int) HUSTR_CHATMACRO6 },
+-    {"chatmacro7", (int *) &chat_macros[7], (int) HUSTR_CHATMACRO7 },
+-    {"chatmacro8", (int *) &chat_macros[8], (int) HUSTR_CHATMACRO8 },
+-    {"chatmacro9", (int *) &chat_macros[9], (int) HUSTR_CHATMACRO9 }
++    {"chatmacro0", (int *) &chat_macros[0], (intptr_t) HUSTR_CHATMACRO0 },
++    {"chatmacro1", (int *) &chat_macros[1], (intptr_t) HUSTR_CHATMACRO1 },
++    {"chatmacro2", (int *) &chat_macros[2], (intptr_t) HUSTR_CHATMACRO2 },
++    {"chatmacro3", (int *) &chat_macros[3], (intptr_t) HUSTR_CHATMACRO3 },
++    {"chatmacro4", (int *) &chat_macros[4], (intptr_t) HUSTR_CHATMACRO4 },
++    {"chatmacro5", (int *) &chat_macros[5], (intptr_t) HUSTR_CHATMACRO5 },
++    {"chatmacro6", (int *) &chat_macros[6], (intptr_t) HUSTR_CHATMACRO6 },
++    {"chatmacro7", (int *) &chat_macros[7], (intptr_t) HUSTR_CHATMACRO7 },
++    {"chatmacro8", (int *) &chat_macros[8], (intptr_t) HUSTR_CHATMACRO8 },
++    {"chatmacro9", (int *) &chat_macros[9], (intptr_t) HUSTR_CHATMACRO9 }
+ 
+ };
+ 
+ int	numdefaults;
++
++// mudui-doom: string settings are told apart from numbers by their
++// default value, which is a pointer (the same test M_SaveDefaults used)
++static boolean M_IsStringSetting (default_t* setting)
++{
++    return setting->defaultvalue <= -0xfff || setting->defaultvalue >= 0xfff;
++}
++
+ char*	defaultfile;
+ 
+ 
+@@ -317,8 +328,7 @@
+ 		
+     for (i=0 ; i<numdefaults ; i++)
+     {
+-	if (defaults[i].defaultvalue > -0xfff
+-	    && defaults[i].defaultvalue < 0xfff)
++	if (!M_IsStringSetting (&defaults[i]))
+ 	{
+ 	    v = *defaults[i].location;
+ 	    fprintf (f,"%s\t\t%i\n",defaults[i].name,v);
+@@ -351,7 +361,10 @@
+     // set everything to base values
+     numdefaults = sizeof(defaults)/sizeof(defaults[0]);
+     for (i=0 ; i<numdefaults ; i++)
+-	*defaults[i].location = defaults[i].defaultvalue;
++	if (M_IsStringSetting (&defaults[i]))
++	    *(char **) defaults[i].location = (char *) defaults[i].defaultvalue;
++	else
++	    *defaults[i].location = defaults[i].defaultvalue;
+     
+     // check for a custom default file
+     i = M_CheckParm ("-config");
+@@ -391,8 +404,7 @@
+ 			if (!isstring)
+ 			    *defaults[i].location = parm;
+ 			else
+-			    *defaults[i].location =
+-				(int) newstring;
++			    *(char **) defaults[i].location = newstring;
+ 			break;
+ 		    }
+ 	    }
+diff -ruN a/p_doors.c b/p_doors.c
+--- a/p_doors.c
++++ b/p_doors.c
+@@ -134,7 +134,7 @@
+ 		break;
+ 		
+ 	      case normal:
+-	      case close:
++	      case vld_close:
+ 		door->sector->specialdata = NULL;
+ 		P_RemoveThinker (&door->thinker);  // unlink and free
+ 		break;
+@@ -153,7 +153,7 @@
+ 	    switch(door->type)
+ 	    {
+ 	      case blazeClose:
+-	      case close:		// DO NOT GO BACK UP!
++	      case vld_close:		// DO NOT GO BACK UP!
+ 		break;
+ 		
+ 	      default:
+@@ -184,7 +184,7 @@
+ 		
+ 	      case close30ThenOpen:
+ 	      case blazeOpen:
+-	      case open:
++	      case vld_open:
+ 		door->sector->specialdata = NULL;
+ 		P_RemoveThinker (&door->thinker);  // unlink and free
+ 		break;
+@@ -302,7 +302,7 @@
+ 			 sfx_bdcls);
+ 	    break;
+ 	    
+-	  case close:
++	  case vld_close:
+ 	    door->topheight = P_FindLowestCeilingSurrounding(sec);
+ 	    door->topheight -= 4*FRACUNIT;
+ 	    door->direction = -1;
+@@ -329,7 +329,7 @@
+ 	    break;
+ 	    
+ 	  case normal:
+-	  case open:
++	  case vld_open:
+ 	    door->direction = 1;
+ 	    door->topheight = P_FindLowestCeilingSurrounding(sec);
+ 	    door->topheight -= 4*FRACUNIT;
+@@ -478,7 +478,7 @@
+       case 32:
+       case 33:
+       case 34:
+-	door->type = open;
++	door->type = vld_open;
+ 	line->special = 0;
+ 	break;
+ 	
+diff -ruN a/p_enemy.c b/p_enemy.c
+--- a/p_enemy.c
++++ b/p_enemy.c
+@@ -589,7 +589,7 @@
+     }
+ 
+     junk.tag = 666;
+-    EV_DoDoor(&junk,open);
++    EV_DoDoor(&junk,vld_open);
+ }
+ 
+ 
+diff -ruN a/p_setup.c b/p_setup.c
+--- a/p_setup.c
++++ b/p_setup.c
+@@ -533,7 +533,8 @@
+     }
+ 	
+     // build line tables for each sector	
+-    linebuffer = Z_Malloc (total*4, PU_LEVEL, 0);
++    // mudui-doom: sizeof instead of 4, for 64-bit pointers
++    linebuffer = Z_Malloc (total*sizeof(*linebuffer), PU_LEVEL, 0);
+     sector = sectors;
+     for (i=0 ; i<numsectors ; i++, sector++)
+     {
+diff -ruN a/p_spec.c b/p_spec.c
+--- a/p_spec.c
++++ b/p_spec.c
+@@ -138,7 +138,8 @@
+ //
+ //      Animating line specials
+ //
+-#define MAXLINEANIMS            64
++// mudui-doom: raised from 64, so bigger maps don't stop the game
++#define MAXLINEANIMS		1024
+ 
+ extern  short	numlinespecials;
+ extern  line_t*	linespeciallist[MAXLINEANIMS];
+@@ -542,13 +543,13 @@
+ 	// All from here to RETRIGGERS.
+       case 2:
+ 	// Open Door
+-	EV_DoDoor(line,open);
++	EV_DoDoor(line,vld_open);
+ 	line->special = 0;
+ 	break;
+ 
+       case 3:
+ 	// Close Door
+-	EV_DoDoor(line,close);
++	EV_DoDoor(line,vld_close);
+ 	line->special = 0;
+ 	break;
+ 
+@@ -801,7 +802,7 @@
+ 	
+       case 75:
+ 	// Close Door
+-	EV_DoDoor(line,close);
++	EV_DoDoor(line,vld_close);
+ 	break;
+ 	
+       case 76:
+@@ -846,7 +847,7 @@
+ 
+       case 86:
+ 	// Open Door
+-	EV_DoDoor(line,open);
++	EV_DoDoor(line,vld_open);
+ 	break;
+ 	
+       case 87:
+@@ -987,7 +988,7 @@
+ 	
+       case 46:
+ 	// OPEN DOOR
+-	EV_DoDoor(line,open);
++	EV_DoDoor(line,vld_open);
+ 	P_ChangeSwitchTexture(line,1);
+ 	break;
+ 	
+diff -ruN a/p_spec.h b/p_spec.h
+--- a/p_spec.h
++++ b/p_spec.h
+@@ -303,7 +303,8 @@
+ 
+ #define PLATWAIT		3
+ #define PLATSPEED		FRACUNIT
+-#define MAXPLATS		30
++// mudui-doom: raised from 30, so bigger maps don't stop the game
++#define MAXPLATS		512
+ 
+ 
+ extern plat_t*	activeplats[MAXPLATS];
+@@ -329,8 +330,10 @@
+ {
+     normal,
+     close30ThenOpen,
+-    close,
+-    open,
++    // mudui-doom: were close and open, which clash with the functions
++    // of the same name when all files are compiled as one
++    vld_close,
++    vld_open,
+     raiseIn5Mins,
+     blazeRaise,
+     blazeOpen,
+@@ -515,7 +518,8 @@
+ 
+ #define CEILSPEED		FRACUNIT
+ #define CEILWAIT		150
+-#define MAXCEILINGS		30
++// mudui-doom: raised from 30, so bigger maps don't stop the game
++#define MAXCEILINGS		512
+ 
+ extern ceiling_t*	activeceilings[MAXCEILINGS];
+ 
+diff -ruN a/p_switch.c b/p_switch.c
+--- a/p_switch.c
++++ b/p_switch.c
+@@ -424,7 +424,7 @@
+ 	
+       case 50:
+ 	// Close Door
+-	if (EV_DoDoor(line,close))
++	if (EV_DoDoor(line,vld_close))
+ 	    P_ChangeSwitchTexture(line,0);
+ 	break;
+ 	
+@@ -454,7 +454,7 @@
+ 	
+       case 103:
+ 	// Open Door
+-	if (EV_DoDoor(line,open))
++	if (EV_DoDoor(line,vld_open))
+ 	    P_ChangeSwitchTexture(line,0);
+ 	break;
+ 	
+@@ -513,7 +513,7 @@
+ 	// BUTTONS
+       case 42:
+ 	// Close Door
+-	if (EV_DoDoor(line,close))
++	if (EV_DoDoor(line,vld_close))
+ 	    P_ChangeSwitchTexture(line,1);
+ 	break;
+ 	
+@@ -537,7 +537,7 @@
+ 	
+       case 61:
+ 	// Open Door
+-	if (EV_DoDoor(line,open))
++	if (EV_DoDoor(line,vld_open))
+ 	    P_ChangeSwitchTexture(line,1);
+ 	break;
+ 	
+diff -ruN a/r_data.c b/r_data.c
+--- a/r_data.c
++++ b/r_data.c
+@@ -42,7 +42,6 @@
+ #include "r_sky.h"
+ 
+ #ifdef LINUX
+-#include  <alloca.h>
+ #endif
+ 
+ 
+@@ -87,7 +86,9 @@
+     boolean		masked;	
+     short		width;
+     short		height;
+-    void		**columndirectory;	// OBSOLETE
++    // mudui-doom: was a pointer, which is 8 bytes on 64-bit systems,
++    // but the WAD stores 4 bytes here
++    int			columndirectory;	// OBSOLETE
+     short		patchcount;
+     mappatch_t	patches[1];
+ } maptexture_t;
+@@ -319,8 +320,10 @@
+     //  that are covered by more than one patch.
+     // Fill in the lump / offset, so columns
+     //  with only a single patch are all done.
+-    patchcount = (byte *)alloca (texture->width);
+-    memset (patchcount, 0, texture->width);
++    // mudui-doom: calloc instead of alloca, which TinyCC doesn't have
++    patchcount = (byte *)calloc (texture->width, 1);
++    if (!patchcount)
++	I_Error ("R_GenerateLookup: not enough memory");
+     patch = texture->patches;
+ 		
+     for (i=0 , patch = texture->patches;
+@@ -352,6 +355,7 @@
+ 	{
+ 	    printf ("R_GenerateLookup: column without a patch (%s)\n",
+ 		    texture->name);
++	    free (patchcount);
+ 	    return;
+ 	}
+ 	// I_Error ("R_GenerateLookup: column without a patch");
+@@ -371,6 +375,7 @@
+ 	    texturecompositesize[texnum] += texture->height;
+ 	}
+     }	
++    free (patchcount);
+ }
+ 
+ 
+@@ -448,7 +453,10 @@
+     names = W_CacheLumpName ("PNAMES", PU_STATIC);
+     nummappatches = LONG ( *((int *)names) );
+     name_p = names+4;
+-    patchlookup = alloca (nummappatches*sizeof(*patchlookup));
++    // mudui-doom: malloc instead of alloca, freed at the end
++    patchlookup = malloc (nummappatches*sizeof(*patchlookup));
++    if (!patchlookup)
++	I_Error ("R_InitTextures: not enough memory");
+     
+     for (i=0 ; i<nummappatches ; i++)
+     {
+@@ -479,13 +487,14 @@
+     }
+     numtextures = numtextures1 + numtextures2;
+ 	
+-    textures = Z_Malloc (numtextures*4, PU_STATIC, 0);
+-    texturecolumnlump = Z_Malloc (numtextures*4, PU_STATIC, 0);
+-    texturecolumnofs = Z_Malloc (numtextures*4, PU_STATIC, 0);
+-    texturecomposite = Z_Malloc (numtextures*4, PU_STATIC, 0);
+-    texturecompositesize = Z_Malloc (numtextures*4, PU_STATIC, 0);
+-    texturewidthmask = Z_Malloc (numtextures*4, PU_STATIC, 0);
+-    textureheight = Z_Malloc (numtextures*4, PU_STATIC, 0);
++    // mudui-doom: sizeof instead of 4, for 64-bit pointers
++    textures = Z_Malloc (numtextures*sizeof(*textures), PU_STATIC, 0);
++    texturecolumnlump = Z_Malloc (numtextures*sizeof(*texturecolumnlump), PU_STATIC, 0);
++    texturecolumnofs = Z_Malloc (numtextures*sizeof(*texturecolumnofs), PU_STATIC, 0);
++    texturecomposite = Z_Malloc (numtextures*sizeof(*texturecomposite), PU_STATIC, 0);
++    texturecompositesize = Z_Malloc (numtextures*sizeof(*texturecompositesize), PU_STATIC, 0);
++    texturewidthmask = Z_Malloc (numtextures*sizeof(*texturewidthmask), PU_STATIC, 0);
++    textureheight = Z_Malloc (numtextures*sizeof(*textureheight), PU_STATIC, 0);
+ 
+     totalwidth = 0;
+     
+@@ -561,6 +570,7 @@
+     Z_Free (maptex1);
+     if (maptex2)
+ 	Z_Free (maptex2);
++    free (patchlookup);	// mudui-doom
+     
+     // Precalculate whatever possible.	
+     for (i=0 ; i<numtextures ; i++)
+@@ -639,7 +649,8 @@
+     lump = W_GetNumForName("COLORMAP"); 
+     length = W_LumpLength (lump) + 255; 
+     colormaps = Z_Malloc (length, PU_STATIC, 0); 
+-    colormaps = (byte *)( ((int)colormaps + 255)&~0xff); 
++    // mudui-doom: intptr_t instead of int, which cuts 64-bit pointers short
++    colormaps = (byte *)( ((intptr_t)colormaps + 255)&~0xff); 
+     W_ReadLump (lump,colormaps); 
+ }
+ 
+@@ -759,8 +770,8 @@
+ 	return;
+     
+     // Precache flats.
+-    flatpresent = alloca(numflats);
+-    memset (flatpresent,0,numflats);	
++    // mudui-doom: calloc instead of alloca, freed at the end
++    flatpresent = calloc (numflats, 1);
+ 
+     for (i=0 ; i<numsectors ; i++)
+     {
+@@ -781,8 +792,7 @@
+     }
+     
+     // Precache textures.
+-    texturepresent = alloca(numtextures);
+-    memset (texturepresent,0, numtextures);
++    texturepresent = calloc (numtextures, 1);
+ 	
+     for (i=0 ; i<numsides ; i++)
+     {
+@@ -816,8 +826,9 @@
+     }
+     
+     // Precache sprites.
+-    spritepresent = alloca(numsprites);
+-    memset (spritepresent,0, numsprites);
++    spritepresent = calloc (numsprites, 1);
++    if (!flatpresent || !texturepresent || !spritepresent)
++	I_Error ("R_PrecacheLevel: not enough memory");
+ 	
+     for (th = thinkercap.next ; th != &thinkercap ; th=th->next)
+     {
+@@ -842,6 +853,9 @@
+ 	    }
+ 	}
+     }
++    free (flatpresent);
++    free (texturepresent);
++    free (spritepresent);
+ }
+ 
+ 
+diff -ruN a/r_defs.h b/r_defs.h
+--- a/r_defs.h
++++ b/r_defs.h
+@@ -52,7 +52,8 @@
+ #define SIL_TOP			2
+ #define SIL_BOTH		3
+ 
+-#define MAXDRAWSEGS		256
++// mudui-doom: raised from 256
++#define MAXDRAWSEGS		2048
+ 
+ 
+ 
+diff -ruN a/r_draw.c b/r_draw.c
+--- a/r_draw.c
++++ b/r_draw.c
+@@ -461,7 +461,8 @@
+     int		i;
+ 	
+     translationtables = Z_Malloc (256*3+255, PU_STATIC, 0);
+-    translationtables = (byte *)(( (int)translationtables + 255 )& ~255);
++    // mudui-doom: intptr_t instead of int, which cuts 64-bit pointers short
++    translationtables = (byte *)(( (intptr_t)translationtables + 255 )& ~255);
+     
+     // translate just the 16 green colors
+     for (i=0 ; i<256 ; i++)
+diff -ruN a/r_plane.c b/r_plane.c
+--- a/r_plane.c
++++ b/r_plane.c
+@@ -49,14 +49,16 @@
+ //
+ 
+ // Here comes the obnoxious "visplane".
+-#define MAXVISPLANES	128
++// mudui-doom: raised from 128, so detailed maps don't stop the game
++#define MAXVISPLANES	1024
+ visplane_t		visplanes[MAXVISPLANES];
+ visplane_t*		lastvisplane;
+ visplane_t*		floorplane;
+ visplane_t*		ceilingplane;
+ 
+ // ?
+-#define MAXOPENINGS	SCREENWIDTH*64
++// mudui-doom: raised from SCREENWIDTH*64
++#define MAXOPENINGS	SCREENWIDTH*256
+ short			openings[MAXOPENINGS];
+ short*			lastopening;
+ 
+diff -ruN a/r_things.h b/r_things.h
+--- a/r_things.h
++++ b/r_things.h
+@@ -28,7 +28,8 @@
+ #pragma interface
+ #endif
+ 
+-#define MAXVISSPRITES  	128
++// mudui-doom: raised from 128
++#define MAXVISSPRITES  	1024
+ 
+ extern vissprite_t	vissprites[MAXVISSPRITES];
+ extern vissprite_t*	vissprite_p;
+diff -ruN a/w_wad.c b/w_wad.c
+--- a/w_wad.c
++++ b/w_wad.c
+@@ -34,7 +34,6 @@
+ #include <malloc.h>
+ #include <fcntl.h>
+ #include <sys/stat.h>
+-#include <alloca.h>
+ #define O_BINARY		0
+ #endif
+ 
+@@ -147,6 +146,7 @@
+     int			length;
+     int			startlump;
+     filelump_t*		fileinfo;
++    filelump_t*		fileinfo_memory = NULL;	// mudui-doom: freed at the end
+     filelump_t		singleinfo;
+     int			storehandle;
+     
+@@ -196,7 +196,10 @@
+ 	header.numlumps = LONG(header.numlumps);
+ 	header.infotableofs = LONG(header.infotableofs);
+ 	length = header.numlumps*sizeof(filelump_t);
+-	fileinfo = alloca (length);
++	// mudui-doom: malloc instead of alloca, which TinyCC doesn't have
++	fileinfo = fileinfo_memory = malloc (length);
++	if (!fileinfo)
++	    I_Error ("Not enough memory to read the lumps of %s", filename);
+ 	lseek (handle, header.infotableofs, SEEK_SET);
+ 	read (handle, fileinfo, length);
+ 	numlumps += header.numlumps;
+@@ -221,6 +224,7 @@
+ 	strncpy (lump_p->name, fileinfo->name, 8);
+     }
+ 	
++    free (fileinfo_memory);
+     if (reloadname)
+ 	close (handle);
+ }
+@@ -242,6 +246,7 @@
+     int			handle;
+     int			length;
+     filelump_t*		fileinfo;
++    filelump_t*		fileinfo_memory;	// mudui-doom: freed at the end
+ 	
+     if (!reloadname)
+ 	return;
+@@ -253,7 +258,10 @@
+     lumpcount = LONG(header.numlumps);
+     header.infotableofs = LONG(header.infotableofs);
+     length = lumpcount*sizeof(filelump_t);
+-    fileinfo = alloca (length);
++    // mudui-doom: malloc instead of alloca, which TinyCC doesn't have
++    fileinfo = fileinfo_memory = malloc (length);
++    if (!fileinfo)
++	I_Error ("W_Reload: not enough memory");
+     lseek (handle, header.infotableofs, SEEK_SET);
+     read (handle, fileinfo, length);
+     
+@@ -271,6 +279,7 @@
+ 	lump_p->size = LONG(fileinfo->size);
+     }
+ 	
++    free (fileinfo_memory);
+     close (handle);
+ }
+ 
+diff -ruN a/z_zone.c b/z_zone.c
+--- a/z_zone.c
++++ b/z_zone.c
+@@ -192,7 +192,8 @@
+     memblock_t* newblock;
+     memblock_t*	base;
+ 
+-    size = (size + 3) & ~3;
++    // mudui-doom: 8-byte alignment instead of 4, for 64-bit pointers
++    size = (size + 7) & ~7;
+     
+     // scan through the block list,
+     // looking for the first free block
