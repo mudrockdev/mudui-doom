@@ -35,6 +35,8 @@ export interface Options {
   firstHold: number;
   repeatHold: number;
   learnRepeat: boolean;
+  /** Play the sound effects */
+  sound: boolean;
 }
 
 export const defaultOptions: Options = {
@@ -47,6 +49,7 @@ export const defaultOptions: Options = {
   showStatus: true,
   alwaysRun: false,
   keyReleases: true,
+  sound: true,
   ...defaultKeyTiming,
 };
 
@@ -81,6 +84,7 @@ export function cleanOptions(saved: unknown): Options {
   pick("firstHold", between(30, 1000));
   pick("repeatHold", between(20, 500));
   pick("learnRepeat", boolean);
+  pick("sound", boolean);
   return options;
 }
 

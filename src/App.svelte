@@ -38,6 +38,7 @@
     renderer,
     showStatus,
     alwaysRun,
+    sound,
     wadFolders,
     manualClock = false,
     ongame,
@@ -49,10 +50,11 @@
     skill?: number;
     /** Arguments passed to Doom unchanged */
     doomArgs?: string[];
-    /** These three replace the saved options when given */
+    /** These replace the saved options when given */
     renderer?: Renderer;
     showStatus?: boolean;
     alwaysRun?: boolean;
+    sound?: boolean;
     /** Where the picker looks for WADs (default: the usual folders) */
     wadFolders?: string[];
     /** For tests: Doom's time only moves when the test says so */
@@ -70,6 +72,7 @@
     if (renderer !== undefined) initial.renderer = renderer;
     if (showStatus !== undefined) initial.showStatus = showStatus;
     if (alwaysRun !== undefined) initial.alwaysRun = alwaysRun;
+    if (sound !== undefined) initial.sound = sound;
     return createOptions(initial);
   });
 
@@ -91,6 +94,9 @@
   let problemLog = $state.raw<string[]>([]);
   let menuOpen = $state(false);
   let viewStats = $state.raw<ThreeViewStats | null>(null);
+
+  /** Tests run without sound, so they never start an audio player */
+  const soundOn = $derived(options.sound && !manualClock);
 
   function play(choice: LaunchChoice) {
     problem = null;
@@ -115,6 +121,7 @@
       alwaysRun: options.alwaysRun,
       manualClock,
       keyTiming: () => options,
+      sound: soundOn,
     });
     ongame?.(next);
     if (next.start() === "running") game = next;
@@ -140,6 +147,10 @@
 
   $effect(() => {
     if (game) game.alwaysRun = options.alwaysRun;
+  });
+
+  $effect(() => {
+    if (game) game.sound = soundOn;
   });
 
   function openMenu() {
@@ -264,6 +275,7 @@
       {options}
       stats={viewStats}
       learnedRepeatHold={game.learnedRepeatHold}
+      soundStatus={game.soundStatus}
       {keyReleasesAvailable}
       onclose={closeMenu}
     />

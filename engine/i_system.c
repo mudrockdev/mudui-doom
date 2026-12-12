@@ -78,8 +78,8 @@ void I_Quit(void)
 }
 
 // Doom waits here, for example for three seconds after choosing to quit, so
-// the goodbye sound can play. Waiting would freeze the app, and there is no
-// sound yet.
+// the goodbye sound can play. Waiting would freeze the app, so it doesn't,
+// and the goodbye sound is cut off.
 void I_WaitVBL(int count)
 {
 }

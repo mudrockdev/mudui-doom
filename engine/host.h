@@ -29,6 +29,12 @@ extern int host_frames;
 extern int host_manual_clock;
 extern int host_clock;
 
+// Sound effects are mixed at this rate, in frames (left and right) a second
+#define HOST_SOUND_RATE 44100
+
+// Mixes the next sound frames (engine/i_sound.c)
+short *host_mix_sound(int frames);
+
 // Memory to give back when the engine is shut down
 void host_free_memory(void);
 

@@ -93,9 +93,12 @@ Terminals report key presses but not releases. A key counts as held for a short 
 - [x] Document what players need: Bun or the executable, the C headers (`glibc-devel` or `libc6-dev` on Linux), and a WAD
 - [ ] Later: drop the need for system C headers by declaring the few C library functions Doom uses ourselves
 
-## Phase 6: sound (later)
+## Phase 6: sound
 
-- [ ] Sound effects: mix Doom's 11 kHz samples, and play them through an audio player on the system (`pw-play`, `paplay`, `aplay` or `afplay`), since Bun has no audio output of its own
+- [x] Sound effects: mix Doom's 11 kHz samples in the engine, and play them through an audio player on the system (`pw-play`, `pacat`, `aplay` or SoX's `play`), since Bun has no audio output of its own. `afplay` can only play files, so macOS needs SoX.
+  - The app writes the mix about 50 ms ahead as time passes. After a pause it starts again from now instead of catching up.
+  - When a player stops (no sound server, for example), the next one is tried. The options menu says which one plays, or why none does.
+  - Not done: the goodbye sound when quitting is cut off, since Doom's three-second wait would freeze the app.
 - [ ] Music: convert MUS to MIDI and play it with an OPL (AdLib) emulator. This is the biggest piece of work here.
 
 ## Ideas

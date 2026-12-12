@@ -17,6 +17,7 @@ test("without arguments, there is no IWAD and the picker is shown", () => {
   expect(options.renderer).toBeUndefined();
   expect(options.showStatus).toBeUndefined();
   expect(options.alwaysRun).toBeUndefined();
+  expect(options.sound).toBeUndefined();
 });
 
 test("the IWAD as an argument or with --iwad", () => {
@@ -42,6 +43,7 @@ test("PWADs, map, skill and the other options", () => {
     "bitmap",
     "--no-status",
     "--always-run",
+    "--no-sound",
   ]);
   expect(options.pwads).toEqual(["a.wad", "b.wad"]);
   expect(options.warp).toBe("MAP07");
@@ -49,6 +51,7 @@ test("PWADs, map, skill and the other options", () => {
   expect(options.renderer).toBe("bitmap");
   expect(options.showStatus).toBe(false);
   expect(options.alwaysRun).toBe(true);
+  expect(options.sound).toBe(false);
 });
 
 test("anything after -- goes to Doom unchanged", () => {

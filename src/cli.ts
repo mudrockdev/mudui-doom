@@ -37,6 +37,7 @@ export const cli = command(pkg.name)
   )
   .option("--no-status", "hide the status line under the picture")
   .option("--always-run", "run without holding Shift")
+  .option("--no-sound", "turn the sound effects off")
   .addHelpText(
     "after",
     [
@@ -47,7 +48,7 @@ export const cli = command(pkg.name)
       "  1-7              choose a weapon",
       "  Tab              map",
       "  Escape           Doom's menu",
-      "  M                options: graphics, upscaling, keys",
+      "  M                options: graphics, upscaling, keys, sound",
       "  Ctrl+C           quit at once",
       "",
       "Anything after -- goes to Doom unchanged, such as: -- -fast -nomonsters",
@@ -85,6 +86,7 @@ export function parseCommandLine(
     renderer: options.renderer as "three" | "bitmap" | undefined,
     showStatus: options.status === false ? false : undefined,
     alwaysRun: options.alwaysRun ? true : undefined,
+    sound: options.sound === false ? false : undefined,
     doomArgs,
   };
 }

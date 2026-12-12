@@ -18,6 +18,7 @@ import {
   type KeyTiming,
 } from "./input.ts";
 import { kittyDoomKey, type KittyKey } from "./kitty.ts";
+import { SoundOutput, type SoundOutputOptions } from "./sound.ts";
 
 export type GameStatus = "starting" | EngineStatus;
 
@@ -30,6 +31,10 @@ export interface GameOptions {
   manualClock?: boolean;
   /** The key timing for terminals without key releases, read on every press */
   keyTiming?: () => KeyTiming;
+  /** Play the sound effects through an audio player on the system */
+  sound?: boolean;
+  /** For tests: how the sound is played (see SoundOutput) */
+  soundOutput?: Pick<SoundOutputOptions, "players" | "spawn">;
 }
 
 /** How often the engine is called, in ms: twice per tic, so no tic waits long */
@@ -52,6 +57,8 @@ export class DoomGame {
   fps = $state(0);
   /** While paused (for the options menu), time stands still for Doom */
   paused = $state(false);
+  /** Which audio player plays the sound, or why none does. Empty with sound off. */
+  soundStatus = $state("");
 
   #engine: DoomEngine | null = null;
   #timer: ReturnType<typeof setInterval> | null = null;
@@ -61,6 +68,8 @@ export class DoomGame {
   #frameTimes: number[] = [];
   #partialLine = "";
   #alwaysRun: boolean;
+  #soundOn: boolean;
+  #sound: SoundOutput | null = null;
   /** Keys held down through the kitty keyboard protocol */
   #kittyHeld = new Set<number>();
   /** The last letters typed, with when, to tell cheat codes apart */
@@ -77,6 +86,7 @@ export class DoomGame {
       options.keyTiming ?? (() => defaultKeyTiming),
     );
     this.#alwaysRun = options.alwaysRun ?? false;
+    this.#soundOn = options.sound ?? false;
   }
 
   /** Compiles and starts Doom. Problems end up in status and message. */
@@ -99,6 +109,7 @@ export class DoomGame {
       return this.status;
     }
     this.#showPicture();
+    if (this.#soundOn) this.#startSound();
     if (!this.#options.manualClock)
       this.#timer = setInterval(() => this.step(), STEP_INTERVAL);
     return this.status;
@@ -121,6 +132,7 @@ export class DoomGame {
       this.#showPicture();
       this.#countFrame(now);
     }
+    this.#sound?.feed(now);
   }
 
   /** With manualClock: moves time on by `tics` and runs them, one at a time */
@@ -207,6 +219,35 @@ export class DoomGame {
     this.#engine?.setAlwaysRun(on);
   }
 
+  /** Whether the sound effects play */
+  get sound() {
+    return this.#soundOn;
+  }
+
+  set sound(on: boolean) {
+    if (on === this.#soundOn) return;
+    this.#soundOn = on;
+    if (on && this.status === "running") this.#startSound();
+    if (!on) this.#stopSound();
+  }
+
+  #startSound() {
+    const engine = this.#engine;
+    if (!engine || this.#sound) return;
+    this.#sound = new SoundOutput({
+      rate: engine.soundRate,
+      mix: (frames) => engine.mixSound(frames),
+      ...this.#options.soundOutput,
+      onstatus: (status) => (this.soundStatus = status),
+    });
+  }
+
+  #stopSound() {
+    this.#sound?.stop();
+    this.#sound = null;
+    this.soundStatus = "";
+  }
+
   /** The repeat hold learned from the terminal's key repeat, or null until it is known */
   get learnedRepeatHold(): number | null {
     return this.#keyboard.keys.learnedRepeatHold;
@@ -227,6 +268,7 @@ export class DoomGame {
     if (this.#timer) clearInterval(this.#timer);
     this.#timer = null;
     this.releaseKeys();
+    this.#stopSound();
     if (this.#engine) {
       this.#readLog();
       this.#engine.close();

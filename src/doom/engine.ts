@@ -50,6 +50,8 @@ const symbols = {
   doom_game_mode: { args: [], returns: "int" },
   doom_shutdown: { args: [], returns: "void" },
   doom_set_always_run: { args: ["int"], returns: "void" },
+  doom_mix_sound: { args: ["int"], returns: "ptr" },
+  doom_sound_rate: { args: [], returns: "int" },
 } as const;
 
 type Library = ReturnType<typeof cc<typeof symbols>>;
@@ -229,6 +231,28 @@ export class DoomEngine {
   /** Run without holding Shift (Shift then walks) */
   setAlwaysRun(on: boolean) {
     if (!this.#closed) this.#engine.doom_set_always_run(on ? 1 : 0);
+  }
+
+  /** Sound frames (left and right) a second, from mixSound() */
+  get soundRate(): number {
+    if (this.#closed) return 0;
+    return this.#engine.doom_sound_rate();
+  }
+
+  /**
+   * Mixes the next `frames` frames of the sound effects, at most half a
+   * second: 16-bit stereo samples, left then right, at soundRate. A copy,
+   * so it stays the same when Doom mixes again. Empty when Doom has stopped.
+   */
+  mixSound(frames: number): Int16Array {
+    if (this.#closed) return new Int16Array(0);
+    frames = Math.min(Math.floor(frames), Math.floor(this.soundRate / 2));
+    if (frames <= 0) return new Int16Array(0);
+    const samples = this.#engine.doom_mix_sound(frames);
+    if (!samples) return new Int16Array(0);
+    return new Int16Array(
+      toArrayBuffer(samples as Pointer, 0, frames * 4).slice(0),
+    );
   }
 
   /** With manualClock: moves time on by this many tics */

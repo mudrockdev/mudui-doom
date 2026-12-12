@@ -200,3 +200,20 @@ test.skipIf(!testWad)(
     expect(t.frame()).toContain("doesn't report key releases");
   },
 );
+
+test.skipIf(!testWad)(
+  "the options menu turns the sound effects off and on, and tests stay silent",
+  () => {
+    const { t, game } = renderApp({ iwad: testWad });
+    game()!.advance(2);
+    t.press("m");
+    // Tests use Doom's manual clock, which never starts an audio player
+    expect(game()!.sound).toBe(false);
+    expect(t.frame()).toMatch(/Sound effects +━━● on/);
+    expect(t.frame()).toContain("There is no");
+    // Tab to the last switch, the sound
+    for (let i = 0; i < 11; i++) t.press("Tab");
+    t.press("Space");
+    expect(t.frame()).toMatch(/Sound effects +●━━ off/);
+  },
+);

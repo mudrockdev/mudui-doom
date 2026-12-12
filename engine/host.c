@@ -216,6 +216,21 @@ const char *doom_take_log(void)
     return host_log_taken;
 }
 
+// The sound effects of the next `frames` frames, as 16-bit stereo samples
+// (left, right) at doom_sound_rate(). At most half a second at a time. The
+// samples stay valid until the next call.
+short *doom_mix_sound(int frames)
+{
+    if (host_status != HOST_RUNNING || frames <= 0)
+        return NULL;
+    return host_mix_sound(frames);
+}
+
+int doom_sound_rate(void)
+{
+    return HOST_SOUND_RATE;
+}
+
 // Run without holding the run key (G_BuildTiccmd in g_game.c)
 int host_always_run = 0;
 

@@ -11,6 +11,7 @@ Play id Software's Doom in the terminal. The engine is the original source (linu
   - Alpine: `apk add musl-dev`
   - macOS: `xcode-select --install` (not tried yet)
 - A WAD: the game's data. None ship with the app. Use `doom.wad`, `doom2.wad`, `tnt.wad` or `plutonia.wad` from a copy of the game, the shareware `doom1.wad`, or the free [Freedoom](https://freedoom.github.io) WADs.
+- For sound, an audio player that can read raw audio: `pw-play` (PipeWire), `pacat` (PulseAudio), `aplay` (ALSA) or `play` (SoX, also on macOS). Most Linux desktops have one already. Without one, the game is silent.
 - A terminal with a graphics protocol (kitty, Ghostty, WezTerm, iTerm2, or one with sixel) shows real pixels. Other terminals, and tmux, show half-block characters.
 
 ## Playing
@@ -46,16 +47,18 @@ M opens the options, which pause the game:
 
 - Picture: three.js or the plain bitmap renderer; GPU or CPU; FSR 3, FSR 1, bilinear or no upscaling; render at Doom's size, half the window or the full window; FSR sharpening; frame generation; the status line.
 - Keys: always run; real key releases; and, without them, how long a key counts as held.
+- Sound: sound effects on or off, and which audio player plays them. The volume is in Doom's own menu.
 
 The options are saved, and these command line options override them:
 
 - `--renderer bitmap` draws with mudui's plain `<bitmap>` instead of three.js, for terminals or machines where three.js is slow.
 - `--no-status` hides the status line (frame rates, where the picture is drawn, and the WAD).
 - `--always-run` runs without holding Shift.
+- `--no-sound` turns the sound effects off.
 
 Saves and Doom's settings are kept in `~/.local/share/mudui-doom/` (or `$XDG_DATA_HOME/mudui-doom/`), with saves apart for each IWAD.
 
-There is no sound yet, and no multiplayer.
+There is no music yet, and no multiplayer.
 
 ## How it works
 
@@ -74,6 +77,7 @@ There is no sound yet, and no multiplayer.
 - `src/doom/sources.ts`: applies the patch and puts everything in one C file. It runs as a Bun macro, so the sources end up inside single executables and the npm package.
 - `src/doom/engine.ts`: writes the sources to a folder named after their hash (`cache/` when running from this repository, `~/.cache/mudui-doom` otherwise), compiles them with `cc()` from `bun:ffi` (TinyCC, a few milliseconds), and wraps the result. Each game compiles a fresh engine, since Doom keeps its state in global variables.
 - `src/doom/game.svelte.ts`: runs the engine on a timer and keeps its picture, status and log for the UI.
+- `engine/i_sound.c` and `src/doom/sound.ts`: the sound effects. Bun has no audio output, so the engine mixes them (44.1 kHz, 16-bit stereo) and the app writes the mix, about 50 ms ahead, through a pipe to the first audio player it finds.
 - `src/doom/DoomView.svelte`: the picture, as a texture on a quad in a three.js scene, rendered at about Doom's size and scaled up with FSR 1.
 
 ## Development

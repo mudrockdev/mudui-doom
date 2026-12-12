@@ -1,7 +1,7 @@
 <!--
   @component
   The options menu, opened with M during the game: how the picture is drawn
-  and scaled, and how keys work. Changes apply at once and are saved.
+  and scaled, how keys work, and the sound. Changes apply at once and are saved.
 -->
 <script lang="ts">
   import {
@@ -21,6 +21,7 @@
     stats = null,
     learnedRepeatHold = null,
     keyReleasesAvailable = false,
+    soundStatus = "",
     onclose,
   }: {
     /** The settings, changed in place */
@@ -31,6 +32,8 @@
     learnedRepeatHold?: number | null;
     /** Whether the terminal reports key releases (kitty keyboard protocol) */
     keyReleasesAvailable?: boolean;
+    /** Which audio player plays the sound, or why none does */
+    soundStatus?: string;
     onclose: () => void;
   } = $props();
 
@@ -226,6 +229,20 @@
       />
     {/snippet}
     {@render row("After a repeat", repeatHold)}
+
+    <txt bold color="red" marginTop={1}>Sound</txt>
+    {#snippet sound()}
+      <Switch
+        checked={options.sound}
+        onchange={(checked) => (options.sound = checked)}
+      />
+    {/snippet}
+    {@render row("Sound effects", sound)}
+    <txt dim wrap="wrap">
+      {options.sound && soundStatus
+        ? soundStatus
+        : "The volume is in Doom's menu (Escape, then Options). There is no music yet."}
+    </txt>
 
     <box marginTop={1}></box>
     <KeyHints
